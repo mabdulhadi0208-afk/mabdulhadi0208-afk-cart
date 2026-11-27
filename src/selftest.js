@@ -132,9 +132,10 @@ async function run(ctx) {
     check(n >= 4, `Discover shows products from Shopify stores (${n})`);
     const stores = await js(`new Set([...document.querySelectorAll('#feed .pc-store span')].map(e => e.textContent)).size`);
     check(stores >= 2, `the feed mixes stores (${stores})`);
-    await js(`[...document.querySelectorAll('#feed .pc-open')].find(b => /Breezer/.test(b.title)).click()`);
+    // the feed's order mixes stores and changes with time, so open whichever product it shows first (one with sizes, when there is one)
+    const want = await js(`(() => { const all = [...document.querySelectorAll('#feed .pc-open')]; const b = all.find(x => /Breezer/.test(x.title)) || all[0]; b.click(); return b.title; })()`);
     const title = await waitFor(() => js(`!document.querySelector('.pp-info .pill:not(.off)')?.textContent.includes('Checking') && document.querySelector('.pp h1')?.textContent`), 8000, 'product page');
-    check(/Breezer/.test(title), `the product page opens natively (${title})`);
+    check(!!title && String(want).includes(title.trim().slice(0, 12)), `the product page opens natively (${title})`);
     check(await js(`document.querySelectorAll('.pp .ov').length >= 2 && document.querySelectorAll('.pp-track img').length >= 1`), 'sizes and pictures show');
     const before = ctx.tabs.size;
     await js(`document.querySelector('[data-ov]:not(.na)') && document.querySelector('[data-ov]:not(.na)').click()`);
