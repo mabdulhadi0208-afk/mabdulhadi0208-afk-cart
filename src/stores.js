@@ -245,7 +245,7 @@ Logitech|logitech.com|tech|WW|
 Sony|electronics.sony.com|tech|US|
 Bose|bose.com|tech|WW|
 Sonos|sonos.com|tech|WW|
-Anker|anker.com|tech|WW|S|sh
+Anker|anker.com|tech|WW|S
 Nothing|nothing.tech|tech|WW|S|sh
 OnePlus|oneplus.com|tech|WW|
 Xiaomi|mi.com|tech|WW|
@@ -266,7 +266,7 @@ Cyberport|cyberport.de|tech|DE|
 Notebooksbilliger|notebooksbilliger.de|tech|DE|
 JB Hi-Fi|jbhifi.com.au|tech|AU||sh
 Harvey Norman|harveynorman.com.au|tech|AU|
-The Good Guys|thegoodguys.com.au|tech|AU||sh
+The Good Guys|thegoodguys.com.au|tech|AU|
 Officeworks|officeworks.com.au|office|AU|
 Noel Leeming|noelleeming.co.nz|tech|NZ|
 PB Tech|pbtech.co.nz|tech|NZ|
@@ -309,7 +309,7 @@ Article|article.com|home|US,CA|
 Burrow|burrow.com|home|US||sh
 Floyd|floydhome.com|home|US|S|sh
 Joybird|joybird.com|home|US|
-Arhaus|arhaus.com|home|US||sh
+Arhaus|arhaus.com|home|US|
 Ashley|ashleyfurniture.com|home|US|
 La-Z-Boy|la-z-boy.com|home|US|
 Room and Board|roomandboard.com|home|US|
@@ -327,7 +327,7 @@ The White Company|thewhitecompany.com|home|GB,US|
 Habitat|habitat.co.uk|home|GB|
 Oak Furnitureland|oakfurnitureland.co.uk|home|GB|
 Loaf|loaf.com|home|GB|
-Westwing|westwing.de|home|DE,FR,IT,ES,NL,PL||sh
+Westwing|westwing.de|home|DE,FR,IT,ES,NL,PL|
 Home24|home24.de|home|DE,AT,FR,NL,CH|
 Maisons du Monde|maisonsdumonde.com|home|FR,ES,IT,DE,BE|
 Zara Home|zarahome.com|home|WW|
@@ -345,7 +345,7 @@ Saatva|saatva.com|home|US|
 Emma|emma-sleep.com|home|WW||sh
 Ruggable|ruggable.com|home|US,CA,GB,AU|S|sh
 Our Place|fromourplace.com|home|US,CA,GB,AU|S|sh
-Caraway|carawayhome.com|home|US,CA|S|sh
+Caraway|carawayhome.com|home|US,CA|S
 HexClad|hexclad.com|home|US,CA,GB,AU|S|sh
 Le Creuset|lecreuset.com|home|US|
 Dyson|dyson.com|home|WW|
@@ -373,7 +373,7 @@ PrettyLittleThing|prettylittlething.com|fashion|WW|
 Missguided|missguided.com|fashion|GB|
 Nasty Gal|nastygal.com|fashion|WW|
 SHEIN|shein.com|fashion|WW|/pdsearch/{q}/
-Fashion Nova|fashionnova.com|fashion|WW|S|sh
+Fashion Nova|fashionnova.com|fashion|WW|S
 Princess Polly|us.princesspolly.com|fashion|WW|S|sh
 Revolve|revolve.com|fashion|WW|
 Free People|freepeople.com|fashion|WW|
@@ -399,7 +399,7 @@ Lululemon|shop.lululemon.com|sport|US,CA,WW|
 Athleta|athleta.gap.com|sport|US|
 Alo Yoga|aloyoga.com|sport|WW|S|sh
 Vuori|vuoriclothing.com|sport|US,WW|S
-Gymshark|gymshark.com|sport|WW|S|sh
+Gymshark|gymshark.com|sport|WW|S
 Outdoor Voices|outdoorvoices.com|sport|US|S|sh
 Skims|skims.com|fashion|WW|S|sh
 Savage X Fenty|savagex.com|fashion|US,GB,DE,FR|
@@ -435,7 +435,7 @@ The Kooples|thekooples.com|fashion|WW|
 Kiabi|kiabi.com|fashion|FR,ES,IT,BE|
 C and A|c-and-a.com|fashion|DE,FR,NL,BE,ES,AT,CH,PL|
 s.Oliver|soliver.com|fashion|DE,AT,CH|
-Esprit|esprit.com|fashion|WW||sh
+Esprit|esprit.com|fashion|WW|
 Marc O'Polo|marc-o-polo.com|fashion|DE,WW|
 Hugo Boss|hugoboss.com|fashion|WW|
 Desigual|desigual.com|fashion|WW|
@@ -461,7 +461,7 @@ Cotton On|cottonon.com|fashion|AU,NZ,WW|
 Glassons|glassons.com|fashion|NZ,AU|
 The Iconic|theiconic.com.au|fashion|AU|
 Showpo|showpo.com|fashion|AU,WW|S|sh
-Hello Molly|hellomolly.com|fashion|AU,WW|S|sh
+Hello Molly|hellomolly.com|fashion|AU,WW|S
 Universal Store|universalstore.com|fashion|AU||sh
 Mr Price|mrp.com|fashion|ZA|
 Woolworths South Africa|woolworths.co.za|dept|ZA|
@@ -526,7 +526,7 @@ StockX|stockx.com|shoes|WW|/search?s={q}
 GOAT|goat.com|shoes|WW|
 Kith|kith.com|shoes|US,WW|S|sh
 End Clothing|endclothing.com|fashion|WW||sh
-Size?|size.co.uk|shoes|GB||sh
+Size?|size.co.uk|shoes|GB|
 Schuh|schuh.co.uk|shoes|GB|
 Office Shoes|office.co.uk|shoes|GB|
 Deichmann|deichmann.com|shoes|DE,AT,CH,WW|
@@ -544,7 +544,7 @@ Decathlon|decathlon.com|sport|WW||sh
 Sport Chek|sportchek.ca|sport|CA|
 MEC|mec.ca|sport|CA|
 Intersport|intersport.com|sport|WW|
-Go Outdoors|gooutdoors.co.uk|sport|GB||sh
+Go Outdoors|gooutdoors.co.uk|sport|GB|
 Cotswold Outdoor|cotswoldoutdoor.com|sport|GB|
 Bergfreunde|bergfreunde.de|sport|DE,WW|
 Bergzeit|bergzeit.de|sport|DE,AT|
@@ -693,7 +693,7 @@ Mothercare|mothercare.com|kids|WW|
 JoJo Maman Bebe|jojomamanbebe.com|kids|GB,US|
 Mamas and Papas|mamasandpapas.com|kids|GB||sh
 Buy Buy Baby|buybuybaby.com|kids|US|
-Babylist|babylist.com|kids|US||sh
+Babylist|babylist.com|kids|US|
 Pottery Barn Kids|potterybarnkids.com|kids|US|
 Vertbaudet|vertbaudet.fr|kids|FR|
 Jako-o|jako-o.com|kids|DE|
@@ -702,7 +702,7 @@ Toyworld|toyworld.com.au|kids|AU||sh
 Mr Toys|mrtoys.com.au|kids|AU|
 FirstCry|firstcry.com|kids|IN,AE,SA|
 Mumzworld|mumzworld.com|kids|AE,SA|
-Barnes and Noble|barnesandnoble.com|books|US|/s/{q}|sh
+Barnes and Noble|barnesandnoble.com|books|US|/s/{q}
 Bookshop|bookshop.org|books|US,GB|/search?keywords={q}
 Books-A-Million|booksamillion.com|books|US|
 Powell's|powells.com|books|US|
@@ -747,7 +747,7 @@ Limited Run Games|limitedrungames.com|games|WW|S|sh
 Razer|razer.com|games|WW|
 Corsair|corsair.com|games|WW|
 SteelSeries|steelseries.com|games|WW|
-Secretlab|secretlab.co|games|WW||sh
+Secretlab|secretlab.co|games|WW|
 Elgato|elgato.com|games|WW|
 Chewy|chewy.com|pets|US|/s?query={q}
 Petco|petco.com|pets|US|
@@ -773,7 +773,7 @@ Monica Vinader|monicavinader.com|jewelry|WW|
 Missoma|missoma.com|jewelry|WW||sh
 Astrid and Miyu|astridandmiyu.com|jewelry|GB,WW||sh
 Pura Vida|puravidabracelets.com|jewelry|US,WW|S|sh
-Ana Luisa|analuisa.com|jewelry|US,WW|S|sh
+Ana Luisa|analuisa.com|jewelry|US,WW|S
 Daniel Wellington|danielwellington.com|jewelry|WW||sh
 Fossil|fossil.com|jewelry|WW|
 MVMT|mvmt.com|jewelry|WW|S|sh
@@ -841,20 +841,20 @@ Gear4music|gear4music.com|tech|WW|
 Reverb|reverb.com|tech|WW|/marketplace?query={q}
 Musician's Friend|musiciansfriend.com|tech|US|
 Long and McQuade|long-mcquade.com|tech|CA|
-Fender|fender.com|tech|WW||sh
+Fender|fender.com|tech|WW|
 Bombas|bombas.com|indie|US,CA|S
 Tentree|tentree.com|indie|WW|S|sh
 Taylor Stitch|taylorstitch.com|indie|US|S|sh
-Chubbies|chubbiesshorts.com|indie|US|S|sh
-Ridge|ridge.com|indie|WW|S|sh
+Chubbies|chubbiesshorts.com|indie|US|S
+Ridge|ridge.com|indie|WW|S
 Away|awaytravel.com|indie|US,CA,GB||sh
 Bellroy|bellroy.com|indie|WW|S
-Peak Design|peakdesign.com|indie|WW|S|sh
+Peak Design|peakdesign.com|indie|WW|S
 Nomad|nomadgoods.com|indie|WW|S|sh
 Native Union|nativeunion.com|indie|WW|S|sh
 Casetify|casetify.com|indie|WW|
 Dbrand|dbrand.com|indie|WW|
-Grovemade|grovemade.com|indie|US,WW|S|sh
+Grovemade|grovemade.com|indie|US,WW|S
 Allmodern|allmodern.com|home|US|
 Quince|quince.com|indie|US|
 Cuyana|cuyana.com|indie|US|S|sh
@@ -948,7 +948,7 @@ Le Coq sportif|lecoqsportif.com|fashion|FR|S|sh
 Stihl|stihl.com|diy|DE|
 Braun|braun.com|tech|DE|
 Hummel International|hummel.net|fashion|DK|S|sh
-Shopify|shopify.com|market|CA|S|sh
+Shopify|shopify.com|market|CA|S
 Valentino|valentino.com|fashion|FR,IT|
 Bandcamp|bandcamp.com|games|US|
 Playmobil|playmobil.com|indie|DE|
@@ -1089,7 +1089,7 @@ SK-II|sk-ii.com|beauty|JP|S|sh
 Reusch|reusch.com|sport|IT|
 Tom Tailor|tom-tailor.com|fashion|DE|
 Eroski|eroski.es|grocery|ES|
-Nina Ricci|ninaricci.com|fashion|FR|S|sh
+Nina Ricci|ninaricci.com|fashion|FR|S
 Giordano|giordano.com|fashion|CN|
 Tiger of Sweden|tigerofsweden.com|dept|GB,SE,US|
 100 Thieves|100thieves.com|sport|US|S|sh
@@ -1113,7 +1113,7 @@ Waterford Crystal|waterford.com|indie|IE|S|sh
 Cabbage Patch Kids|cabbagepatchkids.com|books|US|S|sh
 au|au.com|tech|JP|
 s.Oliver|soliver.de|fashion|DE|
-Amorepacific|amorepacific.com|beauty|KR|S|sh
+Amorepacific|amorepacific.com|beauty|KR|S
 KiK|kik.de|fashion|DE|
 Book Off|bookoff.co.jp|books|JP|
 Camper|camper.com|shoes|ES|
@@ -1159,7 +1159,7 @@ Wellcome|wellcome.com.hk|grocery|CN,GB|
 Bilka|bilka.dk|grocery|DK|
 NKD|nkd.it|fashion|DE|
 Apoteket|apoteket.se|health|SE|
-Gottex|gottex.co.il|fashion|IL|S|sh
+Gottex|gottex.co.il|fashion|IL|S
 FAO Schwarz|faoschwarz.com|kids|US|S|sh
 Eataly|eataly.com|grocery|IT,US|
 Auntie Anne's|auntieannes.com|dept|US|
@@ -1176,7 +1176,7 @@ Kalles kaviar|kalles.se|indie|SE|
 Air Wick|airwick.us|indie|US|
 Anti Social Social Club|antisocialsocialclub.com|fashion|US|S|sh
 Meta Portal|metaportalhelp.com|indie|WW|
-Finish|finish.fr|indie|US|S|sh
+Finish|finish.fr|indie|US|S
 Zooplus|zooplus.es|dept|DE|
 Denner|denner.ch|grocery|CH|
 Akris|akris.ch|fashion|CH|S|sh
@@ -1184,7 +1184,7 @@ Zellers|zellers.com|dept|CA|S|sh
 Creed|creedfragrance.com|beauty|FR|
 Circuit City Stores|circuitcity.com|dept|US|
 Strauss|strauss.com|fashion|DE|S|sh
-WESC|wesc.uk|fashion|SE|S|sh
+WESC|wesc.uk|fashion|SE|S
 Turnbull and Asser|turnbullandasser.com|fashion|GB|S|sh
 Amouage|amouage.com|beauty|OM|S|sh
 Chedraui|chedraui.com.mx|grocery|MX|
@@ -1196,7 +1196,7 @@ Ceconomy|ceconomy-mms.com|dept|DE|
 Superga|superga.com|shoes|IT|S|sh
 Garrard and Co|garrard.com|jewelry|GB|S|sh
 Ultimate Ears|ultimateears.com|tech|US|
-Edifier|edifier.com|tech|CN|S|sh
+Edifier|edifier.com|tech|CN|S
 Roku|roku.com|tech|US|
 Lakme Cosmetics|lakmeindia.com|beauty|IN|S|sh
 Bally|bally.com|shoes|CH|S|sh
@@ -1238,7 +1238,7 @@ Ulefone|ulefone.com|indie|CN|S|sh
 Juicy Couture|juicycouture.com|beauty|US|S|sh
 Sisley|sisley-paris.com|beauty|FR|
 Sergio Rossi|sergiorossi.com|luxury|IT|S|sh
-2(x)ist|2xist.com|fashion|US|S|sh
+2(x)ist|2xist.com|fashion|US|S
 BayWa|baywa.com|diy|DE|
 Eddie Bauer|eddiebauer.com|fashion|US|S|sh
 UNY|uny.co.jp|dept|JP|
@@ -1340,7 +1340,7 @@ Patron|patrontequila.com|grocery|MX,US|
 Manic Panic|manic-panic.info|beauty|US|
 Irshad|irshad.az|tech|AZ|
 R.E.M. Beauty|rembeauty.com|beauty|US|S|sh
-Max Brenner|maxbrenner.com|grocery|IL|S|sh
+Max Brenner|maxbrenner.com|grocery|IL|S
 UPIM|upim.com|dept|IT|
 Replay|replayjeans.com|fashion|IT|
 Nudie Jeans|nudiejeans.com|fashion|SE|
@@ -1353,7 +1353,7 @@ Pal Zileri|palzileri.com|fashion|IT|S|sh
 Rockport|rockport.com|shoes|US|S|sh
 Herve Leger|herveleger.com|fashion|WW|S|sh
 Inglot cosmetics|inglot.pl|beauty|PL|
-G2000|g2000.com.hk|fashion|CN|S|sh
+G2000|g2000.com.hk|fashion|CN|S
 The Brick|thebrick.com|home|CA|S|sh
 XXL Sport and Villmark|xxl.no|sport|NO|
 Notino|notino.ua|market|CZ|
@@ -1379,7 +1379,7 @@ Safaricom|safaricom.co.ke|tech|KE|
 Teufel Audio|teufel.ch|tech|DE|
 Skin Food|theskinfood.com|beauty|KR|
 Chevignon|chevignon.fr|fashion|FR|S|sh
-Mavi Jeans|mavi.com|fashion|TR|S|sh
+Mavi Jeans|mavi.com|fashion|TR|S
 Shapeways|shapeways.com|market|US|
 Hankyu Department Store|hankyu-dept.co.jp|dept|JP|
 Coin|coin.it|home|IT|
@@ -1432,7 +1432,7 @@ Shanghai Tang|shanghaitang.com|fashion|CN|
 Zumiez|zumiez.com|fashion|US|
 Eisenberg Paris|eisenberg.com|beauty|FR|S|sh
 Carousell|carousell.com|market|WW|
-Haworth|haworth.com|home|US|S|sh
+Haworth|haworth.com|home|US|S
 Borovo|borovo.hr|shoes|HR|
 Kalyan Jewellers|kalyanjewellers.net|jewelry|IN|
 Lukfook Jewellery|lukfook.com|jewelry|CN|
@@ -1447,7 +1447,7 @@ TeeGschwendner|teegschwendner.de|grocery|DE|
 Benjamin Moore and|benjaminmoore.com|diy|US|
 Zlatarna Celje|zlatarnacelje.com|jewelry|SI|
 Aaron's|aarons.com|home|US|
-Osim International|osim.com|tech|SG|S|sh
+Osim International|osim.com|tech|SG|S
 Armor Lux|armorlux.com|fashion|FR|S|sh
 Laderach|laderach.com|grocery|CH|
 Tommy Bahama|tommybahama.com|fashion|US|
@@ -1463,7 +1463,7 @@ Takko Fashion|takko.com|fashion|DE|
 Brico|brico.be|diy|BE|
 OKQ8|okq8.se|grocery|SE|
 Mauboussin|mauboussin.fr|jewelry|FR|
-Kiko Milano|kikocosmetics.com|beauty|IT|S|sh
+Kiko Milano|kikocosmetics.com|beauty|IT|S
 Liu Jo|liujo.com|fashion|IT|
 Ann Taylor|anntaylor.com|fashion|US|
 Bebe Stores|bebe.com|fashion|US|S|sh
@@ -1501,7 +1501,7 @@ ALE-HOP|ale-hop.org|office|ES|
 Gudrun Sjoden|gudrunsjoden.com|fashion|SE|
 sacai|sacai.jp|fashion|JP|S|sh
 A.P.C.|apc.fr|fashion|FR|S|sh
-Matieres Fecales|matieresfecales.com|fashion|FR|S|sh
+Matieres Fecales|matieresfecales.com|fashion|FR|S
 Adlibris|adlibris.com|books|SE|
 Juno Records|juno.co.uk|office|GB|
 Pfunds Molkerei|pfunds.de|fashion|DE|
@@ -1521,7 +1521,7 @@ FiiO|fiio.com|tech|CN|
 Petit Bateau|petit-bateau.com|fashion|FR|
 7 for all Mankind|7forallmankind.com|fashion|US|S|sh
 Costume National|costumenational.com|fashion|IT|S|sh
-Horze|horze.com|dept|FI|S|sh
+Horze|horze.com|dept|FI|S
 La Martina|lamartina.com|fashion|AR|S|sh
 Caprabo|caprabo.com|grocery|ES|
 Alibris|alibris.com|dept|US|
@@ -1619,7 +1619,7 @@ Archambault|archambault.ca|dept|CA|
 Champs Sports|champssports.com|sport|US|
 Eason and Son|easons.com|books|IE|
 Hubo Belgium|hubo.be|diy|BE|
-Uwajimaya|uwajimaya.com|grocery|US|S|sh
+Uwajimaya|uwajimaya.com|grocery|US|S
 Promod|promod.com|fashion|FR|
 Angus and Robertson|angusrobertson.com.au|books|AU|
 DA|da.nl|health|NL|
@@ -1632,7 +1632,7 @@ M and M Food Market|mmfoodmarket.com|grocery|CA|S|sh
 Ollie's Bargain Outlet|ollies.com|dept|US|S|sh
 Oxfam bookshops|oxfam.org.uk|books|GB|
 P. C. Richard and Son|pcrichard.com|tech|US|
-Pier 1 Imports|pier1.com|market|US|S|sh
+Pier 1 Imports|pier1.com|market|US|S
 Plaza Vea|plazavea.com.pe|grocery|PE|
 Poundstretcher|poundstretcher.co.uk|dept|GB|S|sh
 Robert Dyas|robertdyas.co.uk|diy|GB|
@@ -1711,7 +1711,7 @@ Cotton Traders|cottontraders.com|fashion|GB|
 Digital River|digitalriver.com|market|US|
 Coogi|coogi.com|fashion|AU,US|S|sh
 Ella Bache|ellabache.com|beauty|FR|
-e.l.f. Cosmetics|elfcosmetics.com|beauty|US|S|sh
+e.l.f. Cosmetics|elfcosmetics.com|beauty|US|S
 Harris Scarfe|harrisscarfe.com.au|dept|AU|
 Gus Mayer Stores|gusmayer.com|dept|US|S|sh
 Yemeksepeti.com|yemeksepeti.com|market|TR|

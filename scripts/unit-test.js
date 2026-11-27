@@ -8,6 +8,7 @@ const X = require('../src/extract');
 const P = require('../src/prices');
 const O = require('../src/orders');
 const ST = require('../src/stores');
+const SH = require('../src/shopify');
 
 let pass = 0, fail = 0;
 function ok(cond, msg) { if (cond) { pass++; console.log('PASS ' + msg); } else { fail++; console.log('FAIL ' + msg); } }
@@ -240,5 +241,95 @@ T("What's new is for this version", () => {
   ok(m && m[1] === v, `WHATS_NEW is for this version (${m && m[1]} = ${v})`);
 });
 
-console.log(`\n${pass} passed, ${fail} failed`);
-process.exit(fail ? 1 : 0);
+const fixJSON = (n) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'test', 'fixtures', n), 'utf8'));
+T('shopify: products.json', () => {
+  const list = SH.parseProducts(fixJSON('shopify-products.json'), { domain: 'allbirds.com', store: 'Allbirds', cat: 'shoes', currency: 'USD' });
+  eq(list.length, 2, 'two products read');
+  const [a, b] = list;
+  eq([a.title, a.price, a.compare, a.available, a.currency], ["Men's Wool Runner NZ Mid Waterproof - Natural Black (Natural Black Sole)", 112, 160, false, 'USD'], 'title, price, compare-at price, sold out, currency');
+  eq([b.price, b.compare, b.available], [73.5, 105, true], 'an available product');
+  eq(b.url, 'https://www.allbirds.com/products/womens-tree-breezer-warm-camel-dark', 'product URL on the store');
+  eq(b.key, 'allbirds.com/womens-tree-breezer-warm-camel-dark', 'product key');
+  eq(b.options.map(o => o.name), ['Size'], 'options');
+  ok(b.variants.length === 4 && b.variants.every(v => /^\d+$/.test(String(v.id)) && v.price === 73.5), 'variants with ids and prices');
+  ok(b.images.length === 3 && b.images.every(u => /^https:\/\/cdn\.shopify\.com\/.+[?&]width=960$/.test(u)), 'pictures, sized down by the CDN');
+  ok(!/[<>]|alert/.test(b.desc), `description is plain text, scripts and tags gone (${JSON.stringify(b.desc)})`);
+  ok(/Soft & light\./.test(b.desc) && /- Merino wool/.test(b.desc), 'entities decoded, list items kept as lines');
+  eq(SH.parseProducts({ nope: 1 }), null, 'not a products answer');
+  eq(SH.parseProducts({ products: [{ handle: 'x' }] }), [], 'a product without a title is skipped');
+  const one = SH.parseProduct({ handle: 'tee', title: 'Tee', variants: [{ id: 5, title: 'Default Title', price: '20.00', available: true }], options: [{ name: 'Title', values: ['Default Title'] }], images: [] }, { domain: 'shop.example.com' });
+  eq([one.options.length, one.variants.length, one.variants[0].title, one.base], [0, 1, '', 'https://shop.example.com'], 'a single default variant has no picker');
+});
+T('shopify: suggest, links, saving', () => {
+  const s = SH.parseSuggest(fixJSON('shopify-suggest.json'), { domain: 'allbirds.com', store: 'Allbirds' });
+  eq(s.length, 3, 'search results read');
+  eq([s[1].price, s[1].compare, s[1].partial], [50, 100, true], 'search result price and compare-at price');
+  eq(SH.parseSuggest({}), null, 'not a search answer');
+  eq(SH.cartURL('https://www.allbirds.com', 41271011967056, 2), 'https://www.allbirds.com/cart/41271011967056:2', 'cart permalink');
+  eq(SH.cartURL('https://x.com', 'abc'), 'https://x.com/cart', 'a bad variant id goes to the cart');
+  eq(SH.cartURL('https://x.com', 7, 500), 'https://x.com/cart/7:99', 'quantity is capped');
+  eq(SH.img('https://cdn.shopify.com/a.png?v=1&width=4000', 400), 'https://cdn.shopify.com/a.png?v=1&width=400', 'picture width replaced');
+  eq(SH.img('//cdn.shopify.com/a.png', 200), 'https://cdn.shopify.com/a.png?width=200', 'protocol-relative picture');
+  eq(SH.img('https://other.cdn/a.png', 200), 'https://other.cdn/a.png', 'other hosts are left alone');
+  eq(SH.img('javascript:alert(1)'), '', 'only https pictures');
+  const b = SH.parseProducts(fixJSON('shopify-products.json'), { domain: 'allbirds.com', store: 'Allbirds', currency: 'USD' })[1];
+  const sv = SH.toSaved(b, b.variants[2].id);
+  eq([sv.name, sv.price, sv.availability, sv.shopify.handle, sv.shopify.variant], ["Women's Tree Breezer - Warm Camel (Dark Anthracite Sole) - 6", 73.5, 'in', b.handle, b.variants[2].id], 'a variant saved as a Drop product');
+  ok(/\?variant=\d+$/.test(sv.url), 'saved URL points at the variant');
+  const item = P.fromProduct(sv, { store: 'Allbirds' });
+  eq([item.price, item.currency, item.image ? 'img' : ''], [73.5, 'USD', 'img'], 'the price tracker takes it, picture included');
+  const r = P.apply(item, SH.reading({ ...b, variants: b.variants.map(v => ({ ...v, price: 60 })) }, b.variants[2].id), Date.now() + 1000);
+  ok(r.events.some(e => e.kind === 'drop' && e.to === 60), 'a cheaper products/<handle>.json reading is a price drop');
+  eq(SH.toPlain('<p>A&nbsp;B</p><style>x{}</style><b>C</b> &#39;D&#39; \u{1F600}'), "A B\nC 'D'", 'plain text from HTML');
+  const fam = SH.pickFrom([{ title: 'Runner - Red', image: 'i', price: 1 }, { title: 'Runner - Blue', image: 'i', price: 1 }, { title: 'Hat', image: 'i', price: 2 }, { title: 'No pic', image: '', price: 2 }], 5);
+  eq(fam.map(x => x.title), ['Runner - Red', 'Hat'], 'the feed skips other colours of the same style and items without pictures');
+  eq(SH.interleave([[1, 2, 3], [4], [5, 6]]), [1, 4, 5, 2, 6, 3], 'stores are mixed round robin');
+  eq(SH.localMatch([{ title: 'Wool Runner', type: 'Shoes', vendor: 'A' }, { title: 'Tree Dasher', type: 'Shoes', vendor: 'A' }], 'runner shoes').map(p => p.title), ['Wool Runner'], 'search by words without the store search');
+});
+async function asyncTests() {
+  const fixtures = { '/products.json': fixJSON('shopify-products.json'), '/meta.json': fixJSON('shopify-meta.json'), '/search/suggest.json': fixJSON('shopify-suggest.json') };
+  let t = 1e12, calls = [], down = false;
+  const status = { 'www.closed.com': 404, 'www.busy.com': 429, 'www.locked.com': 'html' };
+  const fetchJSON = async (url) => {
+    calls.push(url); if (down) throw new Error('offline');
+    const u = new URL(url), st = status[u.hostname];
+    if (st === 'html') return { status: 200, json: null };
+    if (st) return { status: st, json: null };
+    if (u.pathname.startsWith('/products/') && u.pathname.endsWith('.json')) return { status: 200, json: { product: fixtures['/products.json'].products[1] } };
+    const j = fixtures[u.pathname]; return j ? { status: 200, json: JSON.parse(JSON.stringify(j)) } : { status: 404, json: null };
+  };
+  const mem = new Map();
+  const cache = { get: async (k) => mem.get(k) || null, set: async (k, v) => { mem.set(k, { t, v }); } };
+  const c = SH.createClient({ fetchJSON, cache, now: () => t, storeOf: (d) => ({ name: d.split('.')[0], cat: 'shoes' }) });
+  const a = await c.products('allbirds.com', 1, 30);
+  ok(a.length === 2 && a[0].currency === 'USD' && a[0].store === 'allbirds', 'client: products with the store currency from meta.json');
+  const n = calls.length; await c.products('allbirds.com', 1, 30);
+  eq(calls.length, n, 'client: a second look comes from the cache');
+  t += SH.TTL.list + 1; await c.products('allbirds.com', 1, 30);
+  ok(calls.length > n, 'client: after the TTL it asks the store again');
+  t += SH.TTL.list + 1; down = true; const stale = await c.products('allbirds.com', 1, 30); down = false;
+  eq(stale && stale.length, 2, 'client: offline, the older copy is used');
+  eq(await c.products('closed.com'), null, 'client: a 404 store gives nothing');
+  const k = calls.length; await c.products('closed.com', 2);
+  eq(calls.length, k, 'client: and is not asked again for a while');
+  eq(await c.products('locked.com'), null, 'client: a password page (HTML, not JSON) gives nothing');
+  eq(await c.products('busy.com'), null, 'client: a 429 gives nothing');
+  t += SH.TTL.busy + 1; const k2 = calls.length; await c.products('busy.com', 3);
+  ok(calls.length > k2, 'client: a busy store is tried again after half an hour');
+  const p = await c.product('allbirds.com', 'womens-tree-breezer-warm-camel-dark');
+  ok(p && p.variants.length === 4 && p.desc.includes('Merino'), 'client: one product with its full description');
+  eq(await c.product('allbirds.com', '../etc'), null, 'client: odd handles are refused');
+  const f = await c.feed({ domains: ['closed.com', 'allbirds.com', 'shop.two.com', 'busy.com'], want: 3, perStore: 2 });
+  ok(f.items.length === 4 && f.items[0].host === 'allbirds.com' && f.items[1].host === 'shop.two.com', `client: the feed mixes stores and skips closed ones (${f.items.map(x => x.host).join(', ')})`);
+  ok(f.done && f.cursor === 4, 'client: the feed cursor moves on');
+  const s = await c.search('runner', ['allbirds.com', 'closed.com']);
+  ok(s.length === 3 && s.every(x => x.host === 'allbirds.com'), 'client: search through the stores');
+  const cl = SH.createClient({ fetchJSON, cache, now: () => t, suggest: false });
+  const ls = await cl.storeSearch('allbirds.com', 'breezer');
+  ok(ls.length === 1 && /Breezer/.test(ls[0].title), 'client: search without suggest.json matches words in the products');
+}
+
+asyncTests().catch(e => { fail++; console.log('FAIL [shopify client] threw ' + e.stack); }).then(() => {
+  console.log(`\n${pass} passed, ${fail} failed`);
+  process.exit(fail ? 1 : 0);
+});

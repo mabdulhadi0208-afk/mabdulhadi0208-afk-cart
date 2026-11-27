@@ -1,0 +1,57 @@
+'use strict';
+// Drop on the web: builds getlumen.info/drop/ from the app's own UI.
+//   node scripts/web/build.js <site folder>        (writes <site folder>/drop/)
+// The page is src/ui (index.html, app.css, app.js, jelly.js, logos/) plus src/shopify.js, the pure modules
+// (stores, carriers, prices, orders) wrapped for the browser in lib.js, and scripts/web/shim.js, which implements
+// window.drop on fetch, localStorage and IndexedDB. web.css adds the download button, the popup and a phone layout.
+const fs = require('fs');
+const path = require('path');
+
+const root = path.join(__dirname, '..', '..');
+const site = process.argv[2];
+if (!site) { console.log('usage: node scripts/web/build.js <site folder>'); process.exit(1); }
+const out = path.join(site, 'drop');
+const version = require(path.join(root, 'package.json')).version;
+fs.rmSync(out, { recursive: true, force: true });
+fs.mkdirSync(path.join(out, 'logos'), { recursive: true });
+const cp = (from, to) => fs.copyFileSync(path.join(root, from), path.join(out, to));
+
+for (const f of ['app.css', 'app.js', 'jelly.js']) cp('src/ui/' + f, f);
+cp('src/shopify.js', 'shopify.js');
+cp('scripts/web/shim.js', 'shim.js');
+cp('scripts/web/web.css', 'web.css');
+const logos = fs.readdirSync(path.join(root, 'src/ui/logos')).filter(f => f.endsWith('.webp'));
+for (const f of logos) fs.copyFileSync(path.join(root, 'src/ui/logos', f), path.join(out, 'logos', f));
+
+// the pure modules, each wrapped as a CommonJS module for the browser
+const mods = ['carriers', 'stores', 'prices', 'orders'];
+let lib = `'use strict';\n// Drop ${version}: src/${mods.join('.js, src/')}.js for the browser (built by scripts/web/build.js)\n(function () {\n  const M = {};\n  const req = (n) => M[n.replace(/^\\.\\//, '').replace(/\\.js$/, '')];\n`;
+for (const m of mods) lib += `  (function () {\n    const module = { exports: {} }, exports = module.exports, require = req;\n${fs.readFileSync(path.join(root, 'src', m + '.js'), 'utf8')}\n    M['${m}'] = module.exports;\n  })();\n`;
+lib += `  window.DROP_SKIP = ${fs.readFileSync(path.join(__dirname, 'redirects.json'), 'utf8').trim()}; // Shopify stores that redirect: a browser cannot follow those across sites\n  window.DropLib = M;\n  window.DROP_LOGOS = ${JSON.stringify(logos.map(f => f.slice(0, -5)))};\n})();\n`;
+fs.writeFileSync(path.join(out, 'lib.js'), lib);
+
+// the page: the app's index.html with the web's head, its own scripts and a CSP that lets it reach the stores
+let html = fs.readFileSync(path.join(root, 'src/ui/index.html'), 'utf8');
+const desc = 'Drop on the web: shop hundreds of stores in one place, save anything and watch its price, and track every parcel. No account, nothing to install.';
+const head = `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src https:; frame-src 'none'; object-src 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Drop: shop every store, track every parcel</title>
+  <meta name="description" content="${desc}">
+  <link rel="canonical" href="https://getlumen.info/drop/">
+  <link rel="icon" type="image/png" href="icon.png">
+  <link rel="apple-touch-icon" href="icon.png">
+  <meta name="theme-color" content="#14b884">
+  <meta property="og:site_name" content="Drop">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Drop: shop every store, track every parcel">
+  <meta property="og:description" content="${desc}">
+  <meta property="og:url" content="https://getlumen.info/drop/">
+  <meta property="og:image" content="https://getlumen.info/drop/og.jpg">
+  <meta name="twitter:card" content="summary_large_image">`;
+html = html.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>\s*<meta name="viewport"[^>]*>\s*<title>Drop<\/title>/, head);
+html = html.replace('<link rel="stylesheet" href="app.css">', '<link rel="stylesheet" href="app.css">\n  <link rel="stylesheet" href="web.css">');
+html = html.replace('  <script src="../shopify.js"></script>', '  <script src="lib.js"></script>\n  <script src="shopify.js"></script>\n  <script src="shim.js"></script>');
+html = html.replace('<body>', '<body class="web">');
+if (!html.includes('shim.js') || !html.includes('canonical')) throw new Error('index.html did not take the web head');
+fs.writeFileSync(path.join(out, 'index.html'), html);
+console.log(`built ${out}: ${logos.length} logos, Drop ${version}`);

@@ -14,6 +14,7 @@ const X = require('./extract');
 const P = require('./prices');
 const O = require('./orders');
 const ST = require('./stores');
+const SH = require('./shopify');
 
 const IS_MAC = process.platform === 'darwin';
 const IS_WIN = process.platform === 'win32';
@@ -221,6 +222,7 @@ function saveProduct(p, collection = '') {
   const was = savedFor(p.url); if (was) return was;
   const item = P.fromProduct(p, { store: p.store || storeLabel(p.url), collection });
   item.host = hostOf(p.url);
+  if (p.shopify && /^https:\/\//.test(p.shopify.base || '')) item.shopify = { base: p.shopify.base, handle: String(p.shopify.handle || ''), variant: p.shopify.variant || null };
   savedDoc.set([item, ...savedDoc.get()].slice(0, 1000));
   pushSaved(); pushTabs();
   return item;
@@ -277,7 +279,12 @@ async function readHidden(url, waitMs = 3200) {
     try { if (w && !w.isDestroyed()) { w.webContents.stop(); w.destroy(); } } catch {}
   }
 }
-async function fetchProduct(url) {
+async function fetchProduct(url, item) {
+  if (item && item.shopify && item.shopify.handle) { // a Shopify item: its own JSON, no page to read
+    const d = ST.STORES.find(x => SH.baseOf(x.domain) === item.shopify.base);
+    const p = await shop.product(d ? d.domain : hostOf(item.shopify.base), item.shopify.handle).catch(() => null);
+    if (p) return SH.reading(p, item.shopify.variant);
+  }
   // fast path: the page's HTML usually carries the Product JSON-LD; slow path: render it like a browser would
   try {
     const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 15000);
@@ -292,7 +299,7 @@ async function checkPrices(force = false, ids = null) {
   let n = 0;
   for (const s of list.slice(0, ids ? 50 : 20)) {
     if (quitting) break;
-    const p = await fetchProduct(s.url);
+    const p = await fetchProduct(s.url, s);
     const cur = savedDoc.get().find(x => x.id === s.id); if (!cur) continue;
     const r = P.apply(cur, p, Date.now(), { minPct: S().minDropPct });
     savedDoc.set(savedDoc.get().map(x => (x.id === s.id ? r.item : x)));
@@ -428,12 +435,38 @@ async function rememberFavicon(host, url) {
   if (png) { try { fs.writeFileSync(favFile(host), png); } catch {} favMem.set(host, Promise.resolve('data:image/png;base64,' + png.toString('base64'))); }
 }
 
+// ---------------------------------------------------------------- Shopify stores, natively (src/shopify.js)
+// Their public JSON is fetched through the shop session (so it looks like the store's own visitor), with a timeout,
+// and kept on disk (userData/shopify) with a TTL per kind; closed, password-protected and busy stores rest a while.
+const shopDir = () => { const d = path.join(app.getPath('userData'), 'shopify'); try { fs.mkdirSync(d, { recursive: true }); } catch {} return d; };
+const shopMem = new Map();
+const shopFile = (k) => path.join(shopDir(), require('crypto').createHash('sha1').update(k).digest('hex') + '.json');
+const shopCache = {
+  async get(k) { if (shopMem.has(k)) return shopMem.get(k); try { const e = JSON.parse(fs.readFileSync(shopFile(k), 'utf8')); shopMem.set(k, e); return e; } catch { return null; } },
+  async set(k, v) { const e = { t: Date.now(), v }; shopMem.set(k, e); if (shopMem.size > 800) shopMem.delete(shopMem.keys().next().value); fs.promises.writeFile(shopFile(k), JSON.stringify(e)).catch(() => {}); },
+};
+async function shopFetchJSON(url, ms = 9000) {
+  if (OFFLINE && !/^http:\/\/127\.0\.0\.1[:/]/.test(url) && !process.env.DROP_SHOPIFY_BASE) return null;
+  const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), ms);
+  try {
+    const r = await shopSession().fetch(shopRewrite(url), { headers: { 'User-Agent': UA, Accept: 'application/json', 'Accept-Language': 'en-US,en;q=0.9' }, signal: ctl.signal, redirect: 'follow' });
+    let json = null;
+    if (r.ok && /json/.test(r.headers.get('content-type') || '')) { try { json = await r.json(); } catch {} }
+    return { status: r.status, json };
+  } finally { clearTimeout(tm); }
+}
+// tests and screenshots point every store at a local fake Shopify server
+const shopRewrite = (url) => { const b = process.env.DROP_SHOPIFY_BASE; if (!b) return url; const u = new URL(url); return b + '/' + u.hostname + u.pathname + u.search; };
+const shop = SH.createClient({ fetchJSON: shopFetchJSON, cache: shopCache, storeOf: (d) => ST.STORES.find(s => s.domain === d) });
+const shopifyStore = (d) => ST.STORES.find(s => s.domain === d && s.shopify);
+const today = () => new Date().toISOString().slice(0, 10);
+
 // ---------------------------------------------------------------- IPC for the UI
 const updater = require('./updater');
 const h = (ch, fn) => ipcMain.handle(ch, (e, ...a) => { if (!win || e.sender !== win.webContents) throw new Error('not allowed'); return fn(...a); });
 h('info', () => ({ platform: process.platform, arch: process.arch, version: app.getVersion(), dark: nativeTheme.shouldUseDarkColors }));
 h('ready', () => { rendererReady = true; U.log('renderer ready'); });
-h('stores', () => ({ stores: ST.STORES, categories: ST.CATEGORIES, countries: ST.COUNTRIES, engines: Object.fromEntries(Object.entries(ST.ENGINES).map(([k, v]) => [k, v.name])) }));
+h('stores', () => ({ logos: [...BUNDLED], stores: ST.STORES, categories: ST.CATEGORIES, countries: ST.COUNTRIES, engines: Object.fromEntries(Object.entries(ST.ENGINES).map(([k, v]) => [k, v.name])) }));
 h('fav', (host) => favicon(host));
 h('pimg', (url) => pimg(url));
 h('favorites', () => favDoc.get());
@@ -476,9 +509,9 @@ h('save', (tabId, collection) => { const t = tabs.get(tabId); return saveProduct
 h('saveRecent', (url) => { const r = recentDoc.get().find(x => x.url === url); if (!r) throw new Error('not found'); return saveProduct(r); });
 h('saved:update', (id, patch) => {
   const ok = {}; if (patch && 'collection' in patch) ok.collection = String(patch.collection || '').slice(0, 40); if (patch && 'notify' in patch) ok.notify = !!patch.notify; if (patch && 'name' in patch) ok.name = String(patch.name).slice(0, 160);
-  savedDoc.set(savedDoc.get().map(s => (s.id === id ? { ...s, ...ok } : s))); pushTabs(); return savedDoc.get();
+  savedDoc.set(savedDoc.get().map(s => (s.id === id ? { ...s, ...ok } : s))); pushTabs(); pushSaved(); return savedDoc.get();
 });
-h('saved:remove', (id) => { savedDoc.set(savedDoc.get().filter(s => s.id !== id)); pushTabs(); return savedDoc.get(); });
+h('saved:remove', (id) => { savedDoc.set(savedDoc.get().filter(s => s.id !== id)); pushTabs(); pushSaved(); return savedDoc.get(); });
 h('saved:check', (ids) => checkPrices(true, Array.isArray(ids) ? ids : null).then(() => savedDoc.get()));
 h('recent', () => recentDoc.get());
 // orders
@@ -515,6 +548,30 @@ h('clipboard', () => { const s = String(clipboard.readText() || '').trim().slice
 h('search:urls', (q, domains) => {
   const stores = (Array.isArray(domains) ? domains : []).map(d => ST.STORES.find(s => s.domain === d)).filter(Boolean);
   return { web: ST.productSearchURL(q, S().engine), engine: ST.ENGINES[S().engine].name, stores: stores.map(s => ({ domain: s.domain, name: s.name, url: ST.searchURL(s, q, S().engine), own: !!s.search })) };
+});
+// native Shopify stores
+h('shop:feed', async (o = {}) => {
+  const domains = SH.feedOrder(ST.STORES, favDoc.get(), { cat: ST.CAT_IDS.has(o.cat) ? o.cat : '', day: today() });
+  return shop.feed({ domains, cursor: Math.max(0, o.cursor | 0), want: 24, perStore: o.cat ? 6 : 4 });
+});
+h('shop:store', async (domain, page = 1) => {
+  const s = shopifyStore(domain); if (!s) throw new Error('Not a Shopify store');
+  const items = await shop.products(domain, Math.max(1, page | 0), 30);
+  return { items: items || [], more: !!(items && items.length >= 30), failed: !items };
+});
+h('shop:product', async (domain, handle) => { if (!shopifyStore(domain)) return null; return shop.product(domain, String(handle || '')); });
+h('shop:search', async (q, domain) => {
+  q = String(q || '').trim().slice(0, 80); if (!q) return [];
+  if (domain) return shopifyStore(domain) ? shop.storeSearch(domain, q, 10) : [];
+  return shop.search(q, SH.searchOrder(ST.STORES, favDoc.get(), 12), 4);
+});
+h('shop:save', (p, variant, collection) => {
+  if (!p || !p.handle || !/^https:\/\//.test(p.base || '') || !ST.STORES.some(s => s.shopify && SH.baseOf(s.domain) === p.base)) throw new Error('Not a store product');
+  return saveProduct(SH.toSaved(p, variant), collection || '');
+});
+h('shop:buy', (base, variant, qty) => {
+  if (!ST.STORES.some(s => s.shopify && SH.baseOf(s.domain) === base)) throw new Error('Not a store');
+  return openTab(SH.cartURL(base, variant, qty), { active: true });
 });
 // misc
 h('external', (url) => { if (/^https?:\/\//i.test(String(url))) shell.openExternal(String(url)); });

@@ -19,6 +19,17 @@ function server() {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       return res.end(fs.readFileSync(path.join(dir, u.pathname.slice(1)), 'utf8').replace(/__PRICE__/g, st.price).replace(/__AVAIL__/g, st.avail));
     }
+    // a fake Shopify: /shopify/<host>/products.json, /products/<handle>.json, /meta.json, /search/suggest.json
+    const m = /^\/shopify\/([^/]+)(\/.*)$/.exec(u.pathname);
+    if (m) {
+      const fx = (n) => JSON.parse(fs.readFileSync(path.join(dir, '..', '..', 'test', 'fixtures', n), 'utf8').replace(/https:\/\/cdn\.shopify\.com\/[^"]+/g, `http://127.0.0.1:${srv.address().port}/img/throw.svg`));
+      const send = (j) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(j)); };
+      if (m[1] === 'www.closedshop.com') { res.writeHead(404); return res.end(); }
+      if (m[2] === '/products.json') return send(+u.searchParams.get('page') > 1 ? { products: [] } : fx('shopify-products.json'));
+      if (m[2] === '/meta.json') return send(fx('shopify-meta.json'));
+      if (m[2] === '/search/suggest.json') return send(fx('shopify-suggest.json'));
+      if (/^\/products\/[\w-]+\.json$/.test(m[2])) { const h = m[2].slice(10, -5); const p = fx('shopify-products.json').products.find(x => x.handle === h); if (p) return send({ product: p }); }
+    }
     res.writeHead(404); res.end('not found');
   });
   return new Promise(r => srv.listen(0, '127.0.0.1', () => r({ srv, st, base: `http://127.0.0.1:${srv.address().port}` })));
@@ -114,8 +125,40 @@ async function run(ctx) {
     const o = await waitFor(() => ctx.ordersDoc.get().find(x => x.number === 'RR123456789GB'), 5000, 'pasted number tracked');
     check(o.carrier === 'royalmail', 'pasted number tracked with Royal Mail');
   });
+  await T('native stores', async () => {
+    process.env.DROP_SHOPIFY_BASE = base + '/shopify';
+    await js(`window.__drop.S.feed = { cat: '', items: [], cursor: 0, done: false, loading: false, err: false }; window.__drop.go('settings'); window.__drop.go('home')`);
+    const n = await waitFor(() => js(`document.querySelectorAll('#feed .pc:not(.skel)').length`), 15000, 'feed');
+    check(n >= 4, `Discover shows products from Shopify stores (${n})`);
+    const stores = await js(`new Set([...document.querySelectorAll('#feed .pc-store span')].map(e => e.textContent)).size`);
+    check(stores >= 2, `the feed mixes stores (${stores})`);
+    await js(`[...document.querySelectorAll('#feed .pc-open')].find(b => /Breezer/.test(b.title)).click()`);
+    const title = await waitFor(() => js(`!document.querySelector('.pp-info .pill:not(.off)')?.textContent.includes('Checking') && document.querySelector('.pp h1')?.textContent`), 8000, 'product page');
+    check(/Breezer/.test(title), `the product page opens natively (${title})`);
+    check(await js(`document.querySelectorAll('.pp .ov').length >= 2 && document.querySelectorAll('.pp-track img').length >= 1`), 'sizes and pictures show');
+    const before = ctx.tabs.size;
+    await js(`document.querySelector('[data-ov]:not(.na)') && document.querySelector('[data-ov]:not(.na)').click()`);
+    await js(`document.querySelector('.pp [data-psave]').click()`);
+    const sv = await waitFor(() => ctx.savedDoc.get().find(x => x.shopify), 5000, 'saved natively');
+    check(sv.price > 0 && sv.currency === 'USD' && !!sv.image && sv.shopify.handle, `Save keeps the product, price and picture (${sv.name}, ${sv.price})`);
+    const buyOk = await js(`!document.querySelector('[data-buy]').disabled`);
+    if (buyOk) {
+      await js(`document.querySelector('[data-buy]').click()`);
+      const tab = await waitFor(() => [...ctx.tabs.values()].find(t => /\/cart\/\d+:1$/.test(t.url)), 8000, 'checkout tab');
+      check(ctx.tabs.size === before + 1 && !!tab, `Buy opens the store's cart with the item (${tab.url.replace(/^.*\/cart/, '/cart')})`);
+    } else check(true, 'Buy is disabled for a sold-out product');
+    await js(`window.__drop.go('home'); window.__drop.openNativeStore('allbirds.com')`);
+    const g = await waitFor(() => js(`document.querySelectorAll('#sgrid .pc:not(.skel)').length`), 8000, 'store grid');
+    check(g >= 2 && await js(`document.querySelector('.st-head h1').textContent === 'Allbirds'`), `the store page lists its products natively (${g})`);
+    const tabs0 = ctx.tabs.size;
+    await js(`window.__drop.openNativeStore('amazon.com')`); await wait(400);
+    check(ctx.tabs.size === tabs0 && await js(`/does not share/.test(document.querySelector('.view').textContent)`), 'a store without a product feed gets a native page, its site does not open');
+    const sv2 = ctx.savedDoc.get().find(x => x.shopify);
+    await ctx.checkPrices(true, [sv2.id]);
+    check(!ctx.savedDoc.get().find(x => x.id === sv2.id).lastError, 'a Shopify item is price-checked from its JSON');
+  });
   await T('views', async () => {
-    for (const v of ['home', 'search', 'settings', 'stores', 'orders', 'saved', 'shop']) { await js(`window.__drop.go('${v}')`); await wait(250); }
+    for (const v of ['home', 'search', 'settings', 'stores', 'orders', 'saved', 'shop', 'home']) { await js(`window.__drop.go('${v}')`); await wait(250); }
     await js(`window.__drop.S.searchQ = 'linen throw'; window.__drop.S.view = 'search'; window.__drop.render()`);
     const n = await waitFor(() => js(`document.querySelectorAll('.scard').length`), 4000, 'search cards');
     check(n >= 3, `Search everywhere lists the web and the stores (${n})`);

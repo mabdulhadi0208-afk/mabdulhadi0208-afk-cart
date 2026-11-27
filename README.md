@@ -6,20 +6,25 @@ Drop is a shopping app for Mac and Windows that works with any online store in t
 
 ## What it does
 
-- **Shop any store.** A directory of more than 1,700 stores from every continent, by category and country, with search
-  and favorites. Not in the list? Type any store's address and shop there. Stores open in Drop's own browser, with tabs,
-  and your sign-ins and carts stay put. Checkout happens on the store's own site.
-- **Search everywhere.** One search runs on the web and on your chosen stores' own search pages. Open them all as tabs,
-  or put two side by side.
-- **Save and watch prices.** On any product page, hit Save. Drop reads the name, price, picture and stock from the
-  page, keeps a price history with a small chart, sorts things into collections, and tells you when a price drops or
-  a sold-out item is back.
+- **Discover.** A feed of real products from more than 300 stores, mixed across fashion, beauty, home, shoes, tech
+  and more, with the stores you follow first. Scroll, tap, done.
+- **Stores open in Drop.** Every store gets Drop's own page. For stores that share their products (Shopify stores,
+  through their public product data), the page shows their products right away: pictures, sizes and colours, stock,
+  price and sale price, with a search inside the store. Stores that do not share their products open on their own
+  site in Drop's built-in browser, with tabs, and your sign-ins and carts stay put.
+- **Buy in one step.** Pick a size and tap Buy: the store's own checkout opens with the item already in your cart.
+  You pay the store directly.
+- **Search everywhere.** Products you can buy right here come first, then the web and your chosen stores' own search
+  pages.
+- **Save and watch prices.** Tap the heart on any product. Drop keeps a price history with a small chart, sorts things
+  into collections, and tells you when a price drops or a sold-out item is back.
 - **Track every parcel.** Orders add themselves when you check out (Drop reads the confirmation page). Paste any
   tracking number or tracking link from more than 400 carriers, including UPS, FedEx, USPS, DHL, Royal Mail, Canada Post,
   Australia Post, PostNL, DPD, GLS, Evri, La Poste, Japan Post, China Post and Amazon. Each parcel gets a timeline from
   ordered to delivered, the delivery date when the carrier gives one, and a notification when it moves. Delivered
   parcels archive themselves.
-- **Home** shows what is arriving soon, price drops, what you looked at recently and your favorite stores.
+- **On the web too.** https://getlumen.info/drop/ runs the same Drop in any browser: Discover, store and product
+  pages, Saved with price history (kept in your browser) and carrier detection for tracking numbers.
 
 ## Install
 
@@ -32,7 +37,7 @@ Drop updates itself in the background and asks you to restart when an update is 
 ## Privacy
 
 No account, no analytics, no servers. Everything Drop knows stays in its own folder on your computer. Drop only talks to
-the stores and carriers you open (and to each store's own site for its logo), plus GitHub to check for updates. Price
+the stores and carriers you open (Discover reads stores' public product data) (and to each store's own site for its logo), plus GitHub to check for updates. Price
 and parcel checks run only while Drop is open, by loading the page the way you would.
 
 ## How tracking works
@@ -48,4 +53,6 @@ npm ci
 npm start          # run Drop
 npm test           # unit tests and the Electron smoke test
 npm run shots -- /tmp/drop-shots
+xvfb-run -a npx electron scripts/perf.js --no-sandbox   # screen switch and scroll frame times
+node scripts/web/build.js ../site   # Drop on the web, into <site>/drop/
 ```
