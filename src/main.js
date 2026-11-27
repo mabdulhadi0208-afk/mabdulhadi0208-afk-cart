@@ -440,13 +440,16 @@ async function rememberFavicon(host, url) {
 // and kept on disk (userData/shopify) with a TTL per kind; closed, password-protected and busy stores rest a while.
 const shopDir = () => { const d = path.join(app.getPath('userData'), 'shopify'); try { fs.mkdirSync(d, { recursive: true }); } catch {} return d; };
 const shopMem = new Map();
+// cache keys carry the fake-server base when tests point Drop at one, so test data and real store data never mix
+const shopKey = (k) => (process.env.DROP_SHOPIFY_BASE ? process.env.DROP_SHOPIFY_BASE + '|' : '') + k;
 const shopFile = (k) => path.join(shopDir(), require('crypto').createHash('sha1').update(k).digest('hex') + '.json');
 const shopCache = {
-  async get(k) { if (shopMem.has(k)) return shopMem.get(k); try { const e = JSON.parse(fs.readFileSync(shopFile(k), 'utf8')); shopMem.set(k, e); return e; } catch { return null; } },
-  async set(k, v) { const e = { t: Date.now(), v }; shopMem.set(k, e); if (shopMem.size > 800) shopMem.delete(shopMem.keys().next().value); fs.promises.writeFile(shopFile(k), JSON.stringify(e)).catch(() => {}); },
+  async get(k) { k = shopKey(k); if (shopMem.has(k)) return shopMem.get(k); try { const e = JSON.parse(fs.readFileSync(shopFile(k), 'utf8')); shopMem.set(k, e); return e; } catch { return null; } },
+  async set(k, v) { k = shopKey(k); const e = { t: Date.now(), v }; shopMem.set(k, e); if (shopMem.size > 800) shopMem.delete(shopMem.keys().next().value); fs.promises.writeFile(shopFile(k), JSON.stringify(e)).catch(() => {}); },
 };
 async function shopFetchJSON(url, ms = 9000) {
   if (OFFLINE && !/^http:\/\/127\.0\.0\.1[:/]/.test(url) && !process.env.DROP_SHOPIFY_BASE) return null;
+  if (SELFTEST && !process.env.DROP_SHOPIFY_BASE) return null; // the release gate never reaches real stores; it sets a local fake first
   const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), ms);
   try {
     const r = await shopSession().fetch(shopRewrite(url), { headers: { 'User-Agent': UA, Accept: 'application/json', 'Accept-Language': 'en-US,en;q=0.9' }, signal: ctl.signal, redirect: 'follow' });
