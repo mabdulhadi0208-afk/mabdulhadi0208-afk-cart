@@ -129,7 +129,19 @@
     let p = favMem.get(host); if (!p) { p = G.fav(host).catch(() => null); favMem.set(host, p); }
     p.then(u => { if (!u) return; const img = $('img', el); img.onload = () => el.classList.add('on'); img.src = u; });
   }
-  function hydrate(root) { for (const el of $$('.logo-t:not([data-h])', root)) { el.dataset.h = '1'; if (favIO) favIO.observe(el); else loadFav(el); } }
+  // product pictures come through main, which keeps them on disk; one that cannot be had shows the store's logo instead
+  const pimgMem = new Map();
+  function loadPimg(img) {
+    const u = img.dataset.pimg; if (!u) return;
+    if (/^data:image\//.test(u)) { img.onload = () => img.classList.add('on'); img.src = u; return; }
+    let p = pimgMem.get(u); if (!p) { p = G.pimg(u).catch(() => null); pimgMem.set(u, p); }
+    p.then(d => { if (!d) { img.remove(); return; } img.onload = () => img.classList.add('on'); img.src = d; });
+  }
+  const pimgIO = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { pimgIO.unobserve(e.target); loadPimg(e.target); } }), { rootMargin: '300px' }) : null;
+  function hydrate(root) {
+    for (const el of $$('.logo-t:not([data-h])', root)) { el.dataset.h = '1'; if (favIO) favIO.observe(el); else loadFav(el); }
+    for (const el of $$('img[data-pimg]:not([data-h])', root)) { el.dataset.h = '1'; if (pimgIO) pimgIO.observe(el); else loadPimg(el); }
+  }
 
   // ---------- views ----------
   function emptyHTML({ glyph, title, text, acts = '', orb }) {
@@ -181,15 +193,23 @@
     return pct ? { down: it.price < ref, pct, ref } : null;
   }
   const AVAIL = { in: ['In stock', 'ok'], out: ['Sold out', 'bad'], pre: ['Pre-order', 'warn'] };
-  function productImg(src, name) {
+  // every product shows a picture: its own photo, or, until that loads or when there is none, its store's logo
+  function productImg(src, name, host, store) {
     const h = hue(name);
-    return `<div class="p-img" style="--ph:${h}">${src ? `<img src="${esc(src)}" alt="" loading="lazy" data-drop-img>` : ''}<span class="p-ph">${I.bag}</span></div>`;
+    host = String(host || '').replace(/^www\./, '');
+    return `<div class="p-img" style="--ph:${h}">${src ? `<img alt="" data-pimg="${esc(src)}" data-drop-img>` : ''}<span class="p-ph">${host ? logoHTML(host, store || host, 'pl') : I.bag}</span></div>`;
+  }
+  // an order line without a picture borrows one from the same product saved or seen earlier
+  function pictureFor(name) {
+    const n = String(name || '').toLowerCase().trim(); if (!n) return '';
+    const hit = [...S.saved, ...S.recent].find(x => x.image && x.name && (x.name.toLowerCase() === n || x.name.toLowerCase().startsWith(n) || n.startsWith(x.name.toLowerCase())));
+    return hit ? hit.image : '';
   }
   function pcardHTML(it, i = 0) {
     const tr = trend(it), av = AVAIL[it.availability];
     const cols = [...new Set([...(S.settings.collections || []), ...S.saved.map(s => s.collection).filter(Boolean)])];
     return `<div class="pcard${tr && tr.down ? ' dropped' : ''}" style="--i:${Math.min(i, 12)}" data-sid="${esc(it.id)}">
-      ${productImg(it.image, it.name)}
+      ${productImg(it.image, it.name, it.host || hostOf(it.url), it.store)}
       ${tr && tr.down ? `<span class="p-badge">${I.down}${tr.pct}% off</span>` : ''}${it.availability === 'out' ? '<span class="p-badge out">Sold out</span>' : ''}
       <div class="p-body">
         <div class="p-store">${logoHTML(it.host || hostOf(it.url), it.store, 'sm')}<span>${esc(it.store || hostOf(it.url))}</span>${it.collection ? `<em>${esc(it.collection)}</em>` : ''}</div>
@@ -204,7 +224,7 @@
   }
   function miniHTML(r, i = 0) {
     const saved = S.saved.some(s => s.url === r.url);
-    return `<div class="mini" style="--i:${i}" data-open-url="${esc(r.url)}">${productImg(r.image, r.name)}<div class="m-tx"><div class="m-store">${esc(r.store || hostOf(r.url))}</div><div class="m-name">${esc(r.name)}</div><div class="m-price">${money(r.price, r.currency)}</div></div>${saved ? `<span class="m-saved">${I.check}</span>` : `<button class="ibtn m-save" data-save-recent="${esc(r.url)}" title="Save and track the price">${heart(false)}</button>`}</div>`;
+    return `<div class="mini" style="--i:${i}" data-open-url="${esc(r.url)}">${productImg(r.image, r.name, r.host || hostOf(r.url), r.store)}<div class="m-tx"><div class="m-store">${esc(r.store || hostOf(r.url))}</div><div class="m-name">${esc(r.name)}</div><div class="m-price">${money(r.price, r.currency)}</div></div>${saved ? `<span class="m-saved">${I.check}</span>` : `<button class="ibtn m-save" data-save-recent="${esc(r.url)}" title="Save and track the price">${heart(false)}</button>`}</div>`;
   }
 
   // ---------- orders: cards and the timeline ----------
@@ -464,7 +484,7 @@
     sh.innerHTML = `<div class="sh-hero hero" style="--ic:#8b5cf6">${heroBg(I.truck, 'sh' + o.id, false)}<button class="ibtn sh-close" data-sclose>${I.x}</button>${o.host ? logoHTML(o.host, o.shop, 'xl') : `<span class="logo-t glyph xl">${I.box}</span>`}<div class="hero-tx"><div class="hero-eye"><span>${esc(o.shop || 'Parcel')}</span></div><h3>${esc(o.name)}</h3><div class="pub">${esc(k)}: <b>${esc(v)}</b></div></div></div>
       <div class="sh-body">${timelineHTML(o)}
         <div class="facts">${o.number ? `<div class="fact wide"><span>Tracking number</span><span class="mono">${esc(o.number)}</span></div>` : ''}${o.orderNo ? `<div class="fact"><span>Order</span><span>${esc(o.orderNo)}</span></div>` : ''}<div class="fact"><span>Added</span><span>${day(o.added)}</span></div>${o.checked ? `<div class="fact"><span>Last checked</span><span>${ago(o.checked)}</span></div>` : ''}</div>
-        ${o.items && o.items.length ? `<h4>In this order</h4><div class="oitems">${o.items.map(it => `<div class="oitem">${productImg(it.image, it.name)}<span>${esc(it.name)}${it.qty > 1 ? ` <em>x${it.qty}</em>` : ''}</span></div>`).join('')}</div>` : ''}
+        ${o.items && o.items.length ? `<h4>In this order</h4><div class="oitems">${o.items.map(it => `<div class="oitem">${productImg(it.image || pictureFor(it.name), it.name, o.host || hostOf(o.url || ''), o.store)}<span>${esc(it.name)}${it.qty > 1 ? ` <em>x${it.qty}</em>` : ''}</span></div>`).join('')}</div>` : ''}
         <h4>History</h4><ol class="hist">${[...(o.events || [])].reverse().map(e => `<li><i class="st-${esc(e.status)}"></i><b>${esc(e.text)}</b><span>${new Date(e.t).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span></li>`).join('')}</ol>
         <h4>Edit</h4><label class="field"><span>Name</span><input id="o-name" value="${esc(o.name)}" maxlength="80"></label>
         ${o.number ? `<label class="field"><span>Carrier</span><select id="o-carrier">${Object.entries(groups).map(([r, cs]) => `<optgroup label="${esc(r)}">${cs.map(c => `<option value="${c.id}"${c.id === o.carrier ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</optgroup>`).join('')}</select></label>` : ''}
@@ -504,11 +524,10 @@
 
   // ---------- the intro: a simple first-run welcome and What's new, one overlay ----------
   // WHATS_NEW holds ONLY this version's changes. Rewrite it with every release.
-  const WHATS_NEW = { version: '1.0', lead: 'Drop is here: every store, every parcel, one app.', items: [
-    ['#f59e0b', I.stores, 'Shop any store', 'A directory of more than 850 stores worldwide, by category and country, plus any other store by its address. Sign-ins and carts stay put.'],
-    ['#3b82f6', I.search, 'Search everywhere', 'One search runs on the web and on your favorite stores’ own search pages, as tabs or two side by side.'],
-    ['#ec4899', I.heart, 'Save and watch prices', 'Save any product with a price. Drop checks it in the background, draws its price history and tells you when it drops or is back in stock.'],
-    ['#8b5cf6', I.truck, 'Every parcel, tracked', 'Orders add themselves after checkout. Paste any tracking number or link from more than 400 carriers and follow it from ordered to delivered.'],
+  const WHATS_NEW = { version: '1.1', lead: 'Pictures everywhere: every store and every product.', items: [
+    ['#f59e0b', I.stores, 'A logo for every store', 'All the stores in Drop now come with their real logo built in, so it shows at once, even offline.'],
+    ['#ec4899', I.heart, 'A picture for every product', 'Drop looks harder for a product picture on every page, and saved items without one pick it up on their next price check.'],
+    ['#3b82f6', I.box, 'Pictures that always load', 'Product pictures are kept on this computer, so they show at once and still work when a store is slow or offline. Anything without a photo shows its store logo.'],
   ] };
   function intro(kind = 'welcome') {
     const el = $('#intro');

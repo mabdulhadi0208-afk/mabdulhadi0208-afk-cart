@@ -338,19 +338,40 @@ async function imageFrom(url) {
     const img = nativeImage.createFromBuffer(buf);
     if (img.isEmpty()) return null;
     const sz = img.getSize(); if (sz.width < 16) return null;
-    return img.resize({ width: 64, height: 64, quality: 'best' }).toPNG();
+    return img.resize({ width: 128, height: 128, quality: 'best' }).toPNG();
   } catch { return null; } finally { clearTimeout(tm); }
+}
+const BUNDLED = new Set((() => { try { return fs.readdirSync(path.join(__dirname, 'ui', 'logos')).filter(f => f.endsWith('.webp')).map(f => f.slice(0, -5)); } catch { return []; } })());
+// the icons a store's home page links to (<link rel="icon" ...>), biggest first
+async function pageIcons(base) {
+  const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 9000);
+  try {
+    const r = await shopSession().fetch(base + '/', { headers: { 'User-Agent': UA, Accept: 'text/html' }, signal: ctl.signal });
+    if (!r.ok) return [];
+    const html = (await r.text()).slice(0, 400000), out = [];
+    for (const tag of html.match(/<link\b[^>]*>/gi) || []) {
+      const rel = (tag.match(/rel\s*=\s*["']([^"']+)/i) || [])[1] || '', href = (tag.match(/href\s*=\s*["']([^"']+)/i) || [])[1];
+      if (!href || !/icon/i.test(rel) || /mask/i.test(rel) || /\.svg(\?|$)/i.test(href)) continue;
+      const size = Number(((tag.match(/sizes\s*=\s*["'](\d+)/i) || [])[1]) || (/apple/i.test(rel) ? 180 : 32));
+      try { out.push([size, new URL(href.replace(/&amp;/g, '&'), r.url || base).href]); } catch {}
+    }
+    return out.sort((a, b) => b[0] - a[0]).map(x => x[1]).slice(0, 3);
+  } catch { return []; } finally { clearTimeout(tm); }
 }
 function favicon(host) {
   host = String(host || '').toLowerCase().replace(/^www\./, '');
   if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(host)) return Promise.resolve(null);
   if (favMem.has(host)) return favMem.get(host);
+  // every store in the directory ships with its logo inside Drop (src/ui/logos), so it shows at once, even offline
+  for (let h = host; h.split('.').length >= 2; h = h.split('.').slice(1).join('.')) {
+    if (BUNDLED.has(h)) { const r = Promise.resolve('logos/' + h + '.webp'); favMem.set(host, r); return r; }
+  }
   const p = (async () => {
     const f = favFile(host);
     try { const st = fs.statSync(f); if (Date.now() - st.mtimeMs < 21 * 864e5) return st.size > 0 ? 'data:image/png;base64,' + fs.readFileSync(f).toString('base64') : null; } catch {}
     if (OFFLINE) return null;
     const base = ST.homeURL({ domain: host }).replace(/\/$/, '');
-    for (const u of [base + '/apple-touch-icon.png', base + '/favicon.ico']) {
+    for (const u of [base + '/apple-touch-icon.png', ...await pageIcons(base), base + '/favicon.ico']) {
       const png = await imageFrom(u);
       if (png) { try { fs.writeFileSync(f, png); } catch {} return 'data:image/png;base64,' + png.toString('base64'); }
     }
@@ -358,6 +379,46 @@ function favicon(host) {
     return null;
   })();
   favMem.set(host, p);
+  return p;
+}
+// ---------------------------------------------------------------- product pictures: fetched once through the shop session, kept on disk
+// so every saved item, recent item and order shows its picture at once, offline too, even when a store blocks hotlinking
+const pimgMem = new Map();
+const pimgDir = () => { const d = path.join(app.getPath('userData'), 'pictures'); try { fs.mkdirSync(d, { recursive: true }); } catch {} return d; };
+const PIMG_EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/avif': 'avif', 'image/gif': 'gif', 'image/svg+xml': 'svg' };
+const sniff = (b) => b[0] === 0xff && b[1] === 0xd8 ? 'image/jpeg' : b[0] === 0x89 && b[1] === 0x50 ? 'image/png' : b.slice(8, 12).toString() === 'WEBP' ? 'image/webp' : b.slice(4, 12).toString().includes('ftypavi') ? 'image/avif' : b.slice(0, 3).toString() === 'GIF' ? 'image/gif' : /<svg[\s>]/i.test(b.slice(0, 400).toString()) ? 'image/svg+xml' : '';
+function pimg(url) {
+  url = String(url || '');
+  if (!/^https?:\/\//.test(url) || url.length > 4000) return Promise.resolve(null);
+  if (pimgMem.has(url)) return pimgMem.get(url);
+  const p = (async () => {
+    const key = require('crypto').createHash('sha1').update(url).digest('hex'), dir = pimgDir();
+    for (const [mime, ext] of Object.entries(PIMG_EXT)) {
+      try { const b = fs.readFileSync(path.join(dir, key + '.' + ext)); return 'data:' + mime + ';base64,' + b.toString('base64'); } catch {}
+    }
+    try { const st = fs.statSync(path.join(dir, key + '.miss')); if (Date.now() - st.mtimeMs < 864e5) return null; } catch {}
+    if (OFFLINE && !/^http:\/\/127\.0\.0\.1[:/]/.test(url)) return null;
+    const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 12000);
+    try {
+      let ref = ''; try { ref = new URL(url).origin + '/'; } catch {}
+      const r = await shopSession().fetch(url, { headers: { 'User-Agent': UA, Referer: ref, Accept: 'image/avif,image/webp,image/jpeg,image/png,image/*;q=0.8' }, signal: ctl.signal });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      let buf = Buffer.from(await r.arrayBuffer()), mime = sniff(buf);
+      if (!mime || buf.length < 200 || buf.length > 8e6) throw new Error('not a picture');
+      // big JPEG and PNG pictures are scaled down to 640 px; other kinds are kept as they came
+      if ((mime === 'image/jpeg' || mime === 'image/png') && buf.length > 250e3) {
+        const img = nativeImage.createFromBuffer(buf);
+        if (!img.isEmpty()) { const sz = img.getSize(), k = Math.min(1, 640 / Math.max(sz.width, sz.height)); const sm = img.resize({ width: Math.round(sz.width * k), height: Math.round(sz.height * k), quality: 'best' }); buf = mime === 'image/jpeg' ? sm.toJPEG(86) : sm.toPNG(); }
+      }
+      try { fs.writeFileSync(path.join(dir, key + '.' + PIMG_EXT[mime]), buf); } catch {}
+      return 'data:' + mime + ';base64,' + buf.toString('base64');
+    } catch (e) {
+      try { fs.writeFileSync(path.join(dir, key + '.miss'), ''); } catch {}
+      pimgMem.delete(url); return null;
+    } finally { clearTimeout(tm); }
+  })();
+  pimgMem.set(url, p);
+  if (pimgMem.size > 600) pimgMem.delete(pimgMem.keys().next().value);
   return p;
 }
 async function rememberFavicon(host, url) {
@@ -374,6 +435,7 @@ h('info', () => ({ platform: process.platform, arch: process.arch, version: app.
 h('ready', () => { rendererReady = true; U.log('renderer ready'); });
 h('stores', () => ({ stores: ST.STORES, categories: ST.CATEGORIES, countries: ST.COUNTRIES, engines: Object.fromEntries(Object.entries(ST.ENGINES).map(([k, v]) => [k, v.name])) }));
 h('fav', (host) => favicon(host));
+h('pimg', (url) => pimg(url));
 h('favorites', () => favDoc.get());
 h('favorite', (domain, on) => { const list = favDoc.get().filter(d => d !== domain); favDoc.set(on ? [domain, ...list] : list); return favDoc.get(); });
 h('settings', () => settings.get());

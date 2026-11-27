@@ -673,7 +673,7 @@ body[data-motion="off"] .sheet { transition: none; }
   box-shadow: inset 0 0 0 1px rgba(0,0,0,.06), 0 6px 16px -8px rgba(0,0,0,.35); }
 .logo-t b { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font: 850 18px/1 var(--display); letter-spacing: -.02em; text-shadow: 0 1px 2px rgba(0,0,0,.2); }
 .logo-t b::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(255,255,255,.35), transparent 55%); }
-.logo-t img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; padding: 18%; background: #fff; opacity: 0; transition: opacity .35s; }
+.logo-t img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; padding: 12%; background: #fff; opacity: 0; transition: opacity .35s; }
 .logo-t.on img { opacity: 1; }
 .logo-t.xs { width: 18px; height: 18px; border-radius: 6px; box-shadow: none; } .logo-t.xs b { font-size: 10px; } .logo-t.xs img { padding: 8%; }
 .logo-t.sm { width: 22px; height: 22px; border-radius: 7px; box-shadow: none; } .logo-t.sm b { font-size: 11px; } .logo-t.sm img { padding: 10%; }
@@ -808,7 +808,13 @@ body[data-view="shop"] .toasts { top: 14px; bottom: auto; flex-direction: column
 .p-img { position: relative; aspect-ratio: 4 / 3; margin: 8px 8px 0; border-radius: 22px; overflow: hidden; display: grid; place-items: center;
   background: radial-gradient(80% 70% at 30% 20%, hsl(var(--ph) 90% 96%), transparent 70%), linear-gradient(160deg, hsl(var(--ph) 70% 92%), hsl(calc(var(--ph) + 40) 60% 86%)); }
 .dark .p-img { background: radial-gradient(80% 70% at 30% 20%, hsl(var(--ph) 40% 30%), transparent 70%), linear-gradient(160deg, hsl(var(--ph) 35% 20%), hsl(calc(var(--ph) + 40) 30% 14%)); }
-.p-img img { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; object-fit: contain; padding: 10px; background: #fff; transition: scale .6s var(--spring); }
+.p-img img { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; object-fit: contain; padding: 10px; background: #fff; opacity: 0; transition: scale .6s var(--spring), opacity .35s; }
+.p-img img.on { opacity: 1; }
+.p-ph { width: 100%; height: 100%; display: grid; place-items: center; transition: opacity .3s; }
+.p-img:has(img.on) .p-ph { opacity: 0; }
+.p-ph .logo-t.pl { width: clamp(30px, 36%, 92px); height: auto; aspect-ratio: 1; border-radius: 24%; box-shadow: 0 12px 30px -10px hsl(var(--ph) 50% 30% / .5); }
+.p-ph .logo-t.pl b { font-size: 30px; }
+.mini .p-ph .logo-t.pl b, .oitem .p-ph .logo-t.pl b { font-size: 14px; }
 .pcard:hover .p-img img { scale: 1.04; }
 .p-ph { color: hsl(var(--ph) 50% 50% / .45); } .p-ph svg { width: 64px; height: 64px; stroke-width: 1.2; }
 .p-badge { position: absolute; z-index: 4; top: 18px; left: 18px; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px 0 9px; border-radius: 999px; color: #fff; font: 850 12.5px/1 var(--display);

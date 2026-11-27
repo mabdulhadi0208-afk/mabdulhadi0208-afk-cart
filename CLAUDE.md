@@ -29,6 +29,8 @@ shares their look (Lumen's Nova design language) and their motion (Lumen's jelly
 - `src/stores.js`: the store directory (one line per store) and search URLs.
 - `src/updater.js`: the auto-updater (from Grab). `src/selftest.js`: the release gate and smoke test (`DROP_SELFTEST=1`).
 - `src/ui/`: the UI (`index.html`, `app.css`, `app.js`, `jelly.js`).
+- `src/ui/logos/`: a logo for every store in the directory (`<domain>.webp`, 128 px), bundled so they show at once and offline. `npm test` checks every store has one. To fill in new stores: `python3 scripts/logos/fetch.py` (then `--small`), `python3 scripts/logos/tidy.py` (drops generic host icons, re-centres tiny marks), and `python3 scripts/logos/monogram.py` last, for stores whose sites block every logo source.
+- Product pictures: `pimg` in `src/main.js` fetches each picture once through the shop session and keeps it in `userData/pictures`; a product with no picture, or one that fails, shows its store's logo.
 - `scripts/unit-test.js`, `scripts/smoke.js`, `scripts/shots.js` (+ `shots-run.js`), `scripts/icon/` (the icon: `node scripts/icon/final.js` renders `build/icon.png` with Playwright).
 
 ## Testing

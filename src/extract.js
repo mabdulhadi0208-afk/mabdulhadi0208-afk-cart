@@ -24,7 +24,13 @@ const COLLECT = `(() => {
   }
   const canon = document.querySelector('link[rel="canonical"]');
   const links = [...new Set(q('a[href]').map(a => a.href).filter(h => /^https?:/.test(h) && /\\d{6,}/.test(h)))].slice(0, 150);
-  return { url: location.href, title: document.title, canonical: canon ? canon.href : '', jsonld, meta, micro, links,
+  // picture candidates for pages that name no product image: image_src, then the biggest pictures on screen
+  const isrc = document.querySelector('link[rel="image_src"]');
+  const imgs = q('img').map(i => { const r = i.getBoundingClientRect(); return [r.width * r.height, i.currentSrc || i.src, r.width, r.height, i]; })
+    .filter(x => x[2] >= 160 && x[3] >= 160 && /^https?:/.test(x[1]) && !/\\.svg(\\?|$)|sprite|logo|icon|avatar|banner/i.test(x[1] + ' ' + (x[4].alt || '') + ' ' + (x[4].className || '')))
+    .sort((a, b) => b[0] - a[0]).slice(0, 3).map(x => x[1]);
+  const images = [...(isrc && isrc.href ? [isrc.href] : []), ...imgs];
+  return { url: location.href, title: document.title, canonical: canon ? canon.href : '', jsonld, meta, micro, links, images,
     text: (document.body && document.body.innerText || '').slice(0, 30000) };
 })()`;
 
@@ -62,7 +68,17 @@ function fromHTML(html, url = '') {
   for (const m of html.matchAll(/<a\b[^>]*href\s*=\s*["']([^"']+)["']/gi)) { let h = ent(m[1]); try { h = new URL(h, url || undefined).href; } catch { continue; } if (/^https?:/.test(h) && /\d{6,}/.test(h) && !links.includes(h)) links.push(h); if (links.length >= 150) break; }
   const body = html.replace(/<(script|style|noscript|template)[\s\S]*?<\/\1>/gi, ' ').replace(/<br\s*\/?>|<\/(p|div|li|h\d|tr|section|article|header|footer)>/gi, '\n').replace(/<[^>]+>/g, ' ');
   const text = ent(body).replace(/[ \t ]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim().slice(0, 30000);
-  return { url, title: t ? ent(t[1]).trim() : '', canonical: canon ? attrs(canon[0]).href || '' : '', jsonld, meta, micro, links, text };
+  const images = [];
+  const isrc = /<link[^>]*rel\s*=\s*["']image_src["'][^>]*>/i.exec(html);
+  if (isrc && attrs(isrc[0]).href) images.push(attrs(isrc[0]).href);
+  for (const m of html.matchAll(/<img\b[^>]*>/gi)) {
+    if (images.length >= 3) break;
+    const a = attrs(m[0]), src = a.src || a['data-src'] || '', w = Number(a.width) || 0, h = Number(a.height) || 0;
+    if (!src || /^data:|\.svg(\?|$)|sprite|logo|icon|avatar|banner|pixel|spacer/i.test(src + ' ' + (a.alt || '') + ' ' + (a.class || ''))) continue;
+    if ((w && w < 160) || (h && h < 160) || (!w && !a.alt)) continue;
+    try { images.push(new URL(src, url || undefined).href); } catch {}
+  }
+  return { url, title: t ? ent(t[1]).trim() : '', canonical: canon ? attrs(canon[0]).href || '' : '', jsonld, meta, micro, links, images, text };
 }
 
 // ---------------------------------------------------------------- JSON-LD
@@ -174,6 +190,8 @@ function product(raw) {
   }
   if (!p || !p.name) return null;
   p.name = p.name.slice(0, 160);
+  // every product gets a picture: the one it names, else the page's share picture, else the biggest picture on the page
+  if (!p.image) p.image = meta['og:image'] || meta['og:image:url'] || meta['og:image:secure_url'] || meta['twitter:image'] || meta['twitter:image:src'] || (raw.images || [])[0] || '';
   if (p.image) { try { p.image = new URL(p.image, raw.url || undefined).href; } catch { p.image = ''; } if (!/^https?:/.test(p.image)) p.image = ''; }
   p.url = raw.canonical && /^https?:/.test(raw.canonical) ? raw.canonical : raw.url || '';
   return p;

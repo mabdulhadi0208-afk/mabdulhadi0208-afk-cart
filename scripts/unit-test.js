@@ -208,6 +208,24 @@ T('no emojis anywhere in the app', () => {
   eq(bad.map(f => path.relative(path.join(__dirname, '..'), f)), [], 'no emoji characters in src or README');
 });
 
+T('every product gets a picture', () => {
+  const ld = (o) => `<script type="application/ld+json">${JSON.stringify({ '@type': 'Product', name: 'Mug', offers: { price: '12', priceCurrency: 'USD' }, ...o })}</script>`;
+  eq(X.product(X.fromHTML(`<html><head>${ld({})}<meta name="twitter:image" content="/t.jpg"></head></html>`, 'https://a.example/p')).image, 'https://a.example/t.jpg', 'no named picture: twitter:image');
+  eq(X.product(X.fromHTML(`<html><head>${ld({})}<link rel="image_src" href="https://cdn.example/i.jpg"></head></html>`, 'https://a.example/p')).image, 'https://cdn.example/i.jpg', 'no named picture: image_src');
+  eq(X.product(X.fromHTML(`<html><body>${ld({})}<img src="/logo.png" alt="Shop"><img src="/sprite.png" width="400" height="400"><img src="/p/mug-big.jpg" alt="Mug" width="600" height="600"></body></html>`, 'https://a.example/p')).image, 'https://a.example/p/mug-big.jpg', 'no named picture: the big product picture, not the logo or sprite');
+  eq(X.product(X.fromHTML(`<html><head>${ld({ image: 'https://cdn.example/own.jpg' })}<meta property="og:image" content="https://cdn.example/og.jpg"></head></html>`, 'https://a.example/p')).image, 'https://cdn.example/own.jpg', 'the named picture still wins');
+  const r = P.apply({ id: 'x', name: 'Mug', url: 'https://a.example/p', image: '', price: 12, currency: 'USD', history: [{ t: 1, p: 12, a: 'in' }] }, { name: 'Mug', price: 12, currency: 'USD', availability: 'in', image: 'https://cdn.example/new.jpg' }, 2);
+  eq(r.item.image, 'https://cdn.example/new.jpg', 'a saved item without a picture picks one up on its next check');
+});
+
+T('every store has a logo inside Drop', () => {
+  const dir = path.join(__dirname, '..', 'src', 'ui', 'logos');
+  const have = new Set(fs.existsSync(dir) ? fs.readdirSync(dir).map(f => f.replace(/\.webp$/, '')) : []);
+  const hosts = [...new Set(ST.STORES.map(s => s.domain.split('/')[0].replace(/^www\./, '')))];
+  const missing = hosts.filter(h => !have.has(h));
+  ok(missing.length === 0, `${hosts.length - missing.length} of ${hosts.length} stores have a logo${missing.length ? ' (missing: ' + missing.slice(0, 20).join(', ') + ')' : ''}`);
+});
+
 T("What's new holds only 1.0's items", () => {
   const app = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'app.js'), 'utf8');
   const m = /const WHATS_NEW = \{ version: '([\d.]+)'/.exec(app);

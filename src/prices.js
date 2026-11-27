@@ -19,6 +19,7 @@ function apply(item, fresh, t = Date.now(), { minPct = 1 } = {}) {
   const it = { ...item, history: [...(item.history || [])] };
   const events = [];
   if (!fresh) return { item: { ...it, checked: t, lastError: 'Could not read the page' }, events };
+  if (!it.image && fresh.image) it.image = fresh.image; // a saved item without a picture picks one up on its next check
   const price = typeof fresh.price === 'number' && Number.isFinite(fresh.price) ? fresh.price : null;
   const avail = fresh.availability || 'unknown';
   const sameCur = !fresh.currency || !it.currency || fresh.currency === it.currency;
