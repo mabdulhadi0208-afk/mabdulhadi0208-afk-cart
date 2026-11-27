@@ -22,7 +22,7 @@ function server() {
     // a fake Shopify: /shopify/<host>/products.json, /products/<handle>.json, /meta.json, /search/suggest.json
     const m = /^\/shopify\/([^/]+)(\/.*)$/.exec(u.pathname);
     if (m) {
-      const fx = (n) => JSON.parse(fs.readFileSync(path.join(dir, '..', '..', 'test', 'fixtures', n), 'utf8').replace(/https:\/\/cdn\.shopify\.com\/[^"]+/g, `http://127.0.0.1:${srv.address().port}/img/throw.svg`));
+      const fx = (n) => JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8').replace(/https:\/\/cdn\.shopify\.com\/[^"]+/g, `http://127.0.0.1:${srv.address().port}/img/throw.svg`));
       const send = (j) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(j)); };
       if (m[1] === 'www.closedshop.com') { res.writeHead(404); return res.end(); }
       if (m[2] === '/products.json') return send(+u.searchParams.get('page') > 1 ? { products: [] } : fx('shopify-products.json'));

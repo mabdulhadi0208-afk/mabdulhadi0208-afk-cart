@@ -241,7 +241,7 @@ T("What's new is for this version", () => {
   ok(m && m[1] === v, `WHATS_NEW is for this version (${m && m[1]} = ${v})`);
 });
 
-const fixJSON = (n) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'test', 'fixtures', n), 'utf8'));
+const fixJSON = (n) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'src', 'selftest', n), 'utf8'));
 T('shopify: products.json', () => {
   const list = SH.parseProducts(fixJSON('shopify-products.json'), { domain: 'allbirds.com', store: 'Allbirds', cat: 'shoes', currency: 'USD' });
   eq(list.length, 2, 'two products read');
