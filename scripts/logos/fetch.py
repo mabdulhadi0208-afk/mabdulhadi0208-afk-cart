@@ -4,7 +4,7 @@
 For each store it tries, and keeps the sharpest square-ish result of at least 48 px:
   the store's own apple-touch-icon, the icons its home page links to, then the favicone, DuckDuckGo and Google icon services.
 Run it again to fill in stores added later (existing logos are kept unless --all is given).
-Needs Python 3 with Pillow.  Usage: python3 scripts/logos/fetch.py [--all] [--small]  (--small accepts 32 px icons for stores with nothing bigger)
+Needs Python 3 with Pillow.  Usage: python3 scripts/logos/fetch.py [--all] [--small] [--fast]  (--small accepts 32 px icons for stores with nothing bigger)
 """
 import io, os, re, sys, urllib.request, urllib.parse, concurrent.futures as cf
 from PIL import Image
@@ -12,18 +12,15 @@ from PIL import Image
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 OUT = os.path.join(ROOT, 'src', 'ui', 'logos')
 MIN = 32 if '--small' in sys.argv else 48
+FAST = '--fast' in sys.argv   # skip the slow home-page scrape: the store's apple-touch-icon, then the icon services
 UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36'
 
 def domains():
-    src = open(os.path.join(ROOT, 'src', 'stores.js'), encoding='utf-8').read()
-    data = src.split('const DATA = `', 1)[1].split('`', 1)[0]
-    out = []
-    for line in data.splitlines():
-        parts = line.split('|')
-        if len(parts) >= 2 and '.' in parts[1]: out.append(parts[1].strip().lower().split('/')[0].removeprefix('www.'))
-    return list(dict.fromkeys(out))
+    import json, subprocess
+    doms = json.loads(subprocess.check_output(['node', '-e', "process.stdout.write(JSON.stringify(require('./src/stores').STORES.map(s => s.domain)))"], cwd=ROOT))
+    return list(dict.fromkeys(d.lower().split('/')[0].removeprefix('www.') for d in doms))
 
-def get(url, limit=3_000_000, timeout=12):
+def get(url, limit=3_000_000, timeout=8 if '--fast' in sys.argv else 12):
     req = urllib.request.Request(url, headers={'User-Agent': UA, 'Accept': '*/*', 'Accept-Language': 'en'})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read(limit), r.geturl()
@@ -63,7 +60,7 @@ def page_icons(dom):
     return out
 
 def best_for(dom):
-    cands = page_icons(dom) + ['https://www.%s/apple-touch-icon.png' % dom,
+    cands = ([] if FAST else page_icons(dom)) + ['https://www.%s/apple-touch-icon.png' % dom,
         'https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&size=256&url=https://%s' % dom,
         'https://favicone.com/%s?s=256' % dom,
         'https://icons.duckduckgo.com/ip3/%s.ico' % dom, 'https://www.google.com/s2/favicons?domain=%s&sz=256' % dom]
@@ -86,7 +83,7 @@ def main():
     every = '--all' in sys.argv
     todo = [d for d in domains() if every or not os.path.exists(os.path.join(OUT, d + '.webp'))]
     miss = []
-    with cf.ThreadPoolExecutor(32) as ex:
+    with cf.ThreadPoolExecutor(96 if FAST else 32) as ex:
         for dom, im in zip(todo, ex.map(best_for, todo)):
             if im:
                 try: save(dom, im)

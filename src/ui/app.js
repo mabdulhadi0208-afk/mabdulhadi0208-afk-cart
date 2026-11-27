@@ -17,7 +17,7 @@
 
   const S = {
     info: { platform: 'darwin' }, view: 'home', stores: [], cats: [], countries: {}, engines: {}, favs: [], saved: [], orders: [], recent: [], settings: {},
-    tabs: { tabs: [], active: null, split: false }, storeQ: '', storeCat: '', storeCountry: store.get('drop-country', ''), savedCol: '', savedSort: 'recent', ordersTab: 'active',
+    tabs: { tabs: [], active: null, split: false }, storeQ: '', storeCat: '', storeShown: 120, storeCountry: store.get('drop-country', ''), savedCol: '', savedSort: 'recent', ordersTab: 'active',
     searchQ: '', searchStores: null, busy: false, carriers: null,
   };
   const isMac = () => S.info.platform === 'darwin';
@@ -310,9 +310,19 @@
     let list = S.stores;
     if (S.storeCat === 'fav') list = list.filter(s => S.favs.includes(s.domain)); else if (S.storeCat) list = list.filter(s => s.cat === S.storeCat);
     if (S.storeCountry) list = list.filter(s => s.countries.includes(S.storeCountry) || s.countries.includes('WW'));
-    if (t) list = list.filter(s => s.name.toLowerCase().includes(t) || s.domain.includes(t));
-    return list;
+    if (!t) return list;
+    // every store is searchable by name or domain; best matches first, the directory order (best known first) after that
+    const hits = [[], [], [], []];
+    for (const s of list) {
+      const n = s._n || (s._n = s.name.toLowerCase().replace(/[^a-z0-9 .]/g, '')), d = s.domain;
+      if (n === t || d.split('.')[0] === t) hits[0].push(s);
+      else if (n.startsWith(t) || d.startsWith(t)) hits[1].push(s);
+      else if (n.includes(' ' + t)) hits[2].push(s);
+      else if (n.includes(t) || d.includes(t)) hits[3].push(s);
+    }
+    return hits.flat();
   }
+  const STORE_PAGE = 120;
   function renderStores() {
     const list = storeList();
     const cc = Object.entries(S.countries).filter(([k]) => k !== 'WW').sort((a, b) => a[1].localeCompare(b[1]));
@@ -322,7 +332,7 @@
     const filt = `<div class="sfilter"><label class="filt-w">${I.search}<input id="store-q" class="filt" placeholder="Find a store" value="${esc(S.storeQ)}" autocomplete="off" spellcheck="false"></label>
       <label class="selw">${I.pin}<select id="store-cc"><option value="">Every country</option>${cc.map(([k, v]) => `<option value="${k}"${k === S.storeCountry ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select></label></div>
       <div class="chips cats"><button class="chip tog${!S.storeCat ? ' on' : ''}" data-cat="">${I.spark}All</button><button class="chip tog${S.storeCat === 'fav' ? ' on' : ''}" data-cat="fav">${I.heart}Starred</button>${S.cats.map(([id, n]) => `<button class="chip tog${S.storeCat === id ? ' on' : ''}" data-cat="${id}" style="--cc:${CAT_HUE[id]}"><i class="cdot"></i>${esc(n)}</button>`).join('')}</div>`;
-    const body = list.length ? `<div class="sec-h"><h2>${S.storeCat === 'fav' ? 'Starred' : S.storeCat ? esc(catName(S.storeCat)) : 'All stores'}</h2><span class="sub">${list.length.toLocaleString()} ${S.storeCountry ? 'shipping to ' + esc(S.countries[S.storeCountry]) : 'stores'}</span></div><div class="sgrid">${list.slice(0, 600).map(stileHTML).join('')}</div>`
+    const body = list.length ? `<div class="sec-h"><h2>${S.storeCat === 'fav' ? 'Starred' : S.storeCat ? esc(catName(S.storeCat)) : 'All stores'}</h2><span class="sub">${list.length.toLocaleString()} ${S.storeCountry ? 'shipping to ' + esc(S.countries[S.storeCountry]) : 'stores'}</span></div><div class="sgrid">${list.slice(0, S.storeShown).map(stileHTML).join('')}</div>${list.length > S.storeShown ? `<div class="more-w"><button class="btn" data-more-stores="1">Show more stores<span class="sub">${(list.length - S.storeShown).toLocaleString()} more</span></button></div>` : ''}`
       : emptyHTML({ glyph: I.stores, orb: I.search, title: S.storeCat === 'fav' && !S.storeQ ? 'No starred stores yet' : 'No store by that name', text: S.storeCat === 'fav' && !S.storeQ ? 'Tap the heart on any store and it lands here and on Home.' : 'Type its address in Any store above and shop there all the same.' });
     setView(top + any + filt + body, 'stores');
   }
@@ -524,10 +534,10 @@
 
   // ---------- the intro: a simple first-run welcome and What's new, one overlay ----------
   // WHATS_NEW holds ONLY this version's changes. Rewrite it with every release.
-  const WHATS_NEW = { version: '1.1', lead: 'Pictures everywhere: every store and every product.', items: [
-    ['#f59e0b', I.stores, 'A logo for every store', 'All the stores in Drop now come with their real logo built in, so it shows at once, even offline.'],
-    ['#ec4899', I.heart, 'A picture for every product', 'Drop looks harder for a product picture on every page, and saved items without one pick it up on their next price check.'],
-    ['#3b82f6', I.box, 'Pictures that always load', 'Product pictures are kept on this computer, so they show at once and still work when a store is slow or offline. Anything without a photo shows its store logo.'],
+  const WHATS_NEW = { version: '1.2', lead: 'Twice the stores, and finding one is instant.', items: [
+    ['#f59e0b', I.stores, 'Nearly 800 more stores', 'Fashion houses, supermarkets, department stores and shops from 70 countries, each checked to be open for business, all with their logo built in.'],
+    ['#3b82f6', I.search, 'Find any store fast', 'Find a store searches the whole directory by name or address, with the closest match first.'],
+    ['#8b5cf6', I.spark, 'A lighter Stores page', 'Stores now load a page at a time, so the list opens at once. Show more brings the next ones.'],
   ] };
   function intro(kind = 'welcome') {
     const el = $('#intro');
@@ -608,7 +618,8 @@
     if (d.ssort) { S.savedSort = d.ssort; render(); return; }
     if ('newcol' in d) { const n = await newCollection(); if (n) { S.savedCol = n; render(); } return; }
     if ('checkAll' in d) { t.disabled = true; toast('Checking every saved price', 'info'); await G.checkSaved(null).catch(() => {}); t.disabled = false; toast('Prices are up to date'); return; }
-    if (d.cat != null && t.matches('.chip')) { S.storeCat = d.cat; render(); return; }
+    if (d.cat != null && t.matches('.chip')) { S.storeCat = d.cat; S.storeShown = STORE_PAGE; render(); return; }
+    if (d.moreStores) { const y = $('#view') ? $('#view').scrollTop : 0; S.storeShown += STORE_PAGE * 2; render(); if ($('#view')) $('#view').scrollTop = y; return; }
     if (d.otab) { S.ordersTab = d.otab; render(); return; }
     if (d.oopen) { closeSheet(); await G.openOrder(d.oopen); go('shop'); return; }
     if ('orefresh' in d) { t.disabled = true; t.classList.add('spinning'); await G.refreshOrder(d.orefresh || null).catch(() => {}); t.classList.remove('spinning'); t.disabled = false; toast(d.orefresh ? 'Checked with the carrier' : 'Every parcel checked'); return; }
@@ -643,13 +654,13 @@
   });
   document.addEventListener('change', async (e) => {
     const t = e.target;
-    if (t.id === 'store-cc') { S.storeCountry = t.value; store.set('drop-country', t.value); render(); return; }
+    if (t.id === 'store-cc') { S.storeShown = STORE_PAGE; S.storeCountry = t.value; store.set('drop-country', t.value); render(); return; }
     if (t.dataset.col) { let v = t.value; if (v === '__new') { v = await newCollection(); if (!v) { render(); return; } } await G.updateSaved(t.dataset.col, { collection: v }); toast(v ? `Moved to ${v}` : 'Removed from the collection'); }
   });
   let storeQT = null;
   document.addEventListener('input', (e) => {
     const t = e.target;
-    if (t.id === 'store-q') { clearTimeout(storeQT); storeQT = setTimeout(() => { S.storeQ = t.value; render(); }, 120); return; }
+    if (t.id === 'store-q') { clearTimeout(storeQT); storeQT = setTimeout(() => { S.storeQ = t.value; S.storeShown = STORE_PAGE; render(); }, 120); return; }
     if (t.id === 'track-in') { detectInto(t, $('#track-det')); return; }
     if (t.id === 'pick-in') {
       const q = t.value.toLowerCase().trim(), box = $('#pick-sug');

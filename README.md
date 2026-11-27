@@ -6,7 +6,7 @@ Drop is a shopping app for Mac and Windows that works with any online store in t
 
 ## What it does
 
-- **Shop any store.** A directory of more than 850 stores from every continent, by category and country, with search
+- **Shop any store.** A directory of more than 1,700 stores from every continent, by category and country, with search
   and favorites. Not in the list? Type any store's address and shop there. Stores open in Drop's own browser, with tabs,
   and your sign-ins and carts stay put. Checkout happens on the store's own site.
 - **Search everywhere.** One search runs on the web and on your chosen stores' own search pages. Open them all as tabs,

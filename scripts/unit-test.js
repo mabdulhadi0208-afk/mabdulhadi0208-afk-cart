@@ -174,7 +174,14 @@ T('price tracking', () => {
 
 T('store directory', () => {
   const S = ST.STORES;
-  ok(S.length >= 500, `${S.length} stores (several hundred)`);
+  ok(S.length >= 1680, `${S.length} stores`);
+  ok(S.every(s => typeof s.name === 'string' && s.name.length && !s.name.includes('|')), 'every line is well formed (name)');
+  const hosts = S.map(s => ST.hostOf(s.domain).replace(/^www\./, '') + s.domain.slice(ST.hostOf(s.domain).length));
+  eq(hosts.filter((h, i) => hosts.indexOf(h) !== i), [], 'no duplicate hosts');
+  const sh = S.filter(s => s.shopify);
+  ok(sh.length >= 300 && sh.every(s => s.shopify === true), `${sh.length} stores tagged as Shopify`);
+  ok(S.filter(s => !s.shopify).every(s => !('shopify' in s)), 'stores without the flag have no shopify field');
+  ok(S.every(s => Object.keys(s).every(k => ['name', 'domain', 'cat', 'countries', 'search', 'shopify'].includes(k))), 'no stray fields');
   const dom = new Map(); let dup = [];
   for (const s of S) { if (dom.has(s.domain)) dup.push(s.domain); dom.set(s.domain, s); }
   eq(dup, [], 'no duplicate domains');
@@ -226,7 +233,7 @@ T('every store has a logo inside Drop', () => {
   ok(missing.length === 0, `${hosts.length - missing.length} of ${hosts.length} stores have a logo${missing.length ? ' (missing: ' + missing.slice(0, 20).join(', ') + ')' : ''}`);
 });
 
-T("What's new holds only 1.0's items", () => {
+T("What's new is for this version", () => {
   const app = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'app.js'), 'utf8');
   const m = /const WHATS_NEW = \{ version: '([\d.]+)'/.exec(app);
   const v = require('../package.json').version.split('.').slice(0, 2).join('.');
