@@ -1,0 +1,502 @@
+'use strict';
+// Drop: shop any store, save anything, track every parcel. The main process.
+//   window + UI (src/ui, through src/preload.js)       the shopping browser (WebContentsViews in one persistent session)
+//   page reading (src/extract.js, isolated world)       saved items and price checks (src/prices.js)
+//   orders and parcels (src/orders.js, carriers.js)     the store directory (src/stores.js)      updates (src/updater.js)
+const { app, BrowserWindow, WebContentsView, ipcMain, shell, net, nativeTheme, session, Notification, clipboard, nativeImage } = require('electron');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const U = require('./util');
+const DB = require('./db');
+const C = require('./carriers');
+const X = require('./extract');
+const P = require('./prices');
+const O = require('./orders');
+const ST = require('./stores');
+
+const IS_MAC = process.platform === 'darwin';
+const IS_WIN = process.platform === 'win32';
+const SELFTEST = process.env.DROP_SELFTEST || '';
+const UPDATE_ZIP = process.env.DROP_UPDATE_ZIP || '';
+const HOOKED = !!process.env.DROP_HOOKS;          // scripts/shots.js drives the app itself
+const OFFLINE = !!process.env.DROP_OFFLINE;        // tests and screenshots: no favicon fetches
+// never pass test flags on to anything we launch (the relaunched app after an update)
+delete process.env.DROP_SELFTEST; delete process.env.DROP_UPDATE_ZIP;
+const PARTITION = 'persist:drop-shop';
+const WORLD = 1307; // the isolated world Drop reads pages in: store scripts never see it
+const UA = U.BROWSER_UA;
+
+globalThis.__dropFetch = (url, opts) => net.fetch(url, opts);
+if (!HOOKED && !app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
+
+app.setAppLogsPath();
+U.setLogFile(path.join(app.getPath('logs'), 'drop.log'));
+U.log(`boot ${app.getVersion()} ${process.platform} ${process.arch}${SELFTEST ? ' selftest=' + SELFTEST : ''}`);
+process.on('uncaughtException', e => U.log('UNCAUGHT', e));
+process.on('unhandledRejection', e => U.log('UNHANDLED', e));
+
+// ---------------------------------------------------------------- data
+DB.setDir(path.join(app.getPath('userData'), 'data'));
+const DEFAULTS = { notifyDrops: true, notifyStock: true, notifyDelivery: true, priceEveryH: 6, autoOrders: true, engine: 'google', loginItem: false, collections: [], searchStores: [], minDropPct: 1 };
+const settings = DB.doc('settings', DEFAULTS);
+const savedDoc = DB.doc('saved', []);
+const ordersDoc = DB.doc('orders', []);
+const recentDoc = DB.doc('recent', []);
+const favDoc = DB.doc('favorites', []);
+const S = () => settings.get();
+
+let win = null, rendererReady = false, quitting = false;
+const send = (ch, data) => { try { if (win && !win.isDestroyed()) win.webContents.send(ch, data); } catch {} };
+
+// ---------------------------------------------------------------- window
+const appearanceFile = () => path.join(app.getPath('userData'), 'appearance.json');
+function loadAppearance() { try { const m = JSON.parse(fs.readFileSync(appearanceFile(), 'utf8')).mode; if (['system', 'light', 'dark'].includes(m)) nativeTheme.themeSource = m; } catch {} }
+const winColors = () => (nativeTheme.shouldUseDarkColors ? { bg: '#08100f', fg: '#eefaf5' } : { bg: '#f4f8f6', fg: '#10201b' });
+function paintWindow() {
+  if (!win || win.isDestroyed()) return;
+  const c = winColors();
+  try { win.setBackgroundColor(c.bg); } catch {}
+  if (IS_WIN) { try { win.setTitleBarOverlay({ color: c.bg, symbolColor: c.fg, height: 46 }); } catch {} }
+}
+function createWindow(opts = {}) {
+  const c = winColors();
+  const common = {
+    width: opts.width || 1320, height: opts.height || 860, minWidth: 980, minHeight: 640, show: false, title: 'Drop', useContentSize: !!opts.width,
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
+  };
+  const plat = IS_MAC
+    ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 20, y: 18 }, backgroundColor: c.bg }
+    : { titleBarStyle: 'hidden', titleBarOverlay: { color: c.bg, symbolColor: c.fg, height: 46 }, backgroundColor: c.bg, icon: path.join(__dirname, 'icon.png') };
+  win = new BrowserWindow({ ...common, ...plat });
+  win.loadFile(path.join(__dirname, 'ui', 'index.html'), { query: opts.query || {} });
+  win.once('ready-to-show', () => { if (!SELFTEST || opts.show) win.show(); });
+  win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/i.test(url)) openTab(url, { active: true }); return { action: 'deny' }; });
+  win.webContents.on('will-navigate', (e) => e.preventDefault());
+  win.webContents.on('console-message', (_e, level, message, line, src) => { if (level >= 2) U.log('renderer', level === 3 ? 'ERROR' : 'warn', message, src + ':' + line); });
+  win.webContents.on('render-process-gone', (_e, d) => U.log('renderer gone', d.reason));
+  win.on('resize', () => layout());
+  win.on('closed', () => { win = null; for (const t of tabs.values()) { try { t.view.webContents.close(); } catch {} } tabs.clear(); activeId = null; });
+  return win;
+}
+
+// ---------------------------------------------------------------- the shopping browser
+// Every store opens in one persistent session, so sign-ins and carts stay. The store pages get no preload at all:
+// Drop reads them from an isolated world (WORLD) after they load, and they cannot reach Drop.
+let shopSes = null;
+const tabs = new Map(); // id -> { id, view, url, title, fav, loading, product, order, tracking, store }
+let activeId = null, pairId = null, split = false, viewRect = null, nextTab = 1;
+function shopSession() {
+  if (shopSes) return shopSes;
+  shopSes = session.fromPartition(PARTITION);
+  shopSes.setUserAgent(UA);
+  const allowed = new Set(['fullscreen', 'clipboard-sanitized-write', 'pointerLock', 'payment-handler']);
+  shopSes.setPermissionRequestHandler((_wc, perm, cb) => cb(allowed.has(perm)));
+  shopSes.setPermissionCheckHandler((_wc, perm) => allowed.has(perm));
+  shopSes.on('will-download', (_e, item) => { item.setSavePath(path.join(app.getPath('downloads'), item.getFilename())); });
+  return shopSes;
+}
+const tabOut = (t) => ({ id: t.id, url: t.url, title: t.title || hostOf(t.url) || 'New tab', fav: t.fav || '', loading: !!t.loading, back: canNav(t, -1), fwd: canNav(t, 1),
+  product: t.product || null, order: t.order ? { orderNo: t.order.orderNo, shop: t.order.shop } : null, tracking: t.tracking || [], saved: !!(t.product && savedFor(t.product.url || t.url)), store: storeLabel(t.url) });
+function canNav(t, d) { try { const h = t.view.webContents.navigationHistory; return d < 0 ? h.canGoBack() : h.canGoForward(); } catch { try { return d < 0 ? t.view.webContents.canGoBack() : t.view.webContents.canGoForward(); } catch { return false; } } }
+function tabsState() { return { tabs: [...tabs.values()].map(tabOut), active: activeId, split, pair: pairId }; }
+let tabsT = null;
+const pushTabs = () => { clearTimeout(tabsT); tabsT = setTimeout(() => send('tabs', tabsState()), 30); };
+function hostOf(u) { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } }
+function storeLabel(u) { const h = hostOf(u); if (!h) return ''; const s = ST.findByHost(h); return s ? s.name : C.shopName(h); }
+
+function openTab(url, { active = true } = {}) {
+  if (!win) return null;
+  const id = nextTab++;
+  const view = new WebContentsView({ webPreferences: { session: shopSession(), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true } });
+  try { view.setBackgroundColor('#ffffff'); } catch {}
+  try { view.setBorderRadius && view.setBorderRadius(14); } catch {}
+  const t = { id, view, url, title: '', fav: '', loading: true, product: null, order: null, tracking: [] };
+  tabs.set(id, t);
+  const wc = view.webContents;
+  // payment and sign-in popups (window.open with a size) open as real popups in the same session; links that ask
+  // for a new tab open as a Drop tab
+  wc.setWindowOpenHandler(({ url: u, disposition }) => {
+    if (!/^https?:/i.test(u) && u !== 'about:blank') return { action: 'deny' };
+    if (disposition === 'new-window') return { action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 720, parent: win, backgroundColor: '#ffffff', webPreferences: { session: shopSession(), contextIsolation: true, sandbox: true, nodeIntegration: false } } };
+    openTab(u, { active: disposition !== 'background-tab' });
+    return { action: 'deny' };
+  });
+  wc.on('did-start-loading', () => { t.loading = true; pushTabs(); });
+  wc.on('did-stop-loading', () => { t.loading = false; pushTabs(); });
+  wc.on('page-title-updated', (_e, title) => { t.title = title; pushTabs(); });
+  wc.on('page-favicon-updated', (_e, favs) => { const f = (favs || []).find(x => /^https?:/.test(x)); if (f) { t.fav = f; pushTabs(); rememberFavicon(hostOf(t.url), f); } });
+  wc.on('did-navigate', (_e, u) => { t.url = u; t.product = null; t.order = null; t.tracking = []; t.fav = ''; pushTabs(); });
+  wc.on('did-navigate-in-page', (_e, u, main) => { if (main) { t.url = u; pushTabs(); scheduleRead(t, 1500); } });
+  wc.on('did-finish-load', () => scheduleRead(t, 900));
+  wc.on('did-fail-load', (_e, code, desc, u, main) => { if (main && code !== -3) U.log('tab load failed', code, desc, hostOf(u)); });
+  wc.on('render-process-gone', () => { t.loading = false; pushTabs(); });
+  wc.on('before-input-event', (e, input) => { // the app's own shortcuts still work while a store page has focus
+    const mod = IS_MAC ? input.meta : input.control;
+    if (input.type !== 'keyDown' || !mod) return;
+    const k = String(input.key).toLowerCase();
+    if (k === 't' || k === 'w' || k === 'l' || k === 'k' || (k === 'r' && !input.shift) || k === '[' || k === ']') { e.preventDefault(); send('key', { key: k, shift: input.shift }); }
+  });
+  wc.loadURL(url).catch(() => {});
+  if (active) { if (activeId && activeId !== id) pairId = activeId; activeId = id; }
+  layout(); pushTabs();
+  return id;
+}
+function closeTab(id) {
+  const t = tabs.get(id); if (!t) return;
+  try { win && win.contentView.removeChildView(t.view); } catch {}
+  try { t.view.webContents.close(); } catch {}
+  tabs.delete(id);
+  if (pairId === id) pairId = null;
+  if (activeId === id) { const ids = [...tabs.keys()]; activeId = ids.length ? ids[ids.length - 1] : null; if (pairId === activeId) pairId = ids.length > 1 ? ids[ids.length - 2] : null; }
+  layout(); pushTabs();
+}
+function activate(id) { if (!tabs.has(id) || id === activeId) return; if (activeId) pairId = activeId; activeId = id; layout(); pushTabs(); }
+// place the views where the renderer's browser area is (null = hidden: another screen, or a dialog is open)
+function layout() {
+  if (!win || win.isDestroyed()) return;
+  const shown = new Set();
+  if (viewRect && activeId && tabs.has(activeId)) {
+    const r = viewRect, gap = 10;
+    const pair = split && pairId && tabs.has(pairId) && pairId !== activeId ? tabs.get(pairId) : null;
+    if (pair) {
+      const w = Math.floor((r.width - gap) / 2);
+      place(tabs.get(activeId), { x: r.x, y: r.y, width: w, height: r.height }); place(pair, { x: r.x + w + gap, y: r.y, width: r.width - w - gap, height: r.height });
+      shown.add(activeId); shown.add(pair.id);
+    } else { place(tabs.get(activeId), r); shown.add(activeId); }
+  }
+  for (const t of tabs.values()) if (!shown.has(t.id)) { try { win.contentView.removeChildView(t.view); } catch {} }
+}
+function place(t, r) {
+  try {
+    if (!win.contentView.children.includes(t.view)) win.contentView.addChildView(t.view);
+    t.view.setBounds({ x: Math.round(r.x), y: Math.round(r.y), width: Math.max(1, Math.round(r.width)), height: Math.max(1, Math.round(r.height)) });
+  } catch (e) { U.log('place failed', e.message); }
+}
+
+// ---------------------------------------------------------------- reading pages
+function scheduleRead(t, ms) { clearTimeout(t.readT); t.readT = setTimeout(() => readTab(t).catch(e => U.log('read failed', e.message)), ms); }
+async function collect(wc) { if (!wc || wc.isDestroyed()) return null; return wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: X.COLLECT }]); }
+async function readTab(t) {
+  const wc = t.view.webContents;
+  if (!/^https?:/.test(wc.getURL())) return;
+  const raw = await collect(wc); if (!raw) return;
+  const store = storeLabel(raw.url);
+  t.product = X.product(raw);
+  if (t.product) { t.product.store = store; t.product.host = hostOf(raw.url); remember(t.product); refreshSavedFrom(t.product); }
+  t.tracking = X.tracking(raw);
+  const ord = X.order(raw);
+  t.order = ord;
+  // an order page: save it (each parcel on it is one entry), or a page about something we already track: read its status
+  if (ord && S().autoOrders) {
+    const parcels = ord.parcels.length ? ord.parcels : [{ number: '', carrier: '', link: '' }];
+    let added = 0;
+    for (const p of parcels.slice(0, 3)) {
+      const r = O.add(ordersDoc.get(), { ...p, orderNo: ord.orderNo, host: ord.host, shop: ord.shop, url: ord.url, items: ord.items, status: ord.status, eta: ord.eta, name: ord.items[0] ? ord.items[0].name : '', source: 'auto' });
+      if (r.entry) { ordersDoc.set(r.list); if (r.added) added++; else if (ord.status) updateOrder(r.entry.id, ord.status, raw.text); }
+    }
+    if (added) { send('toast', { msg: `Order from ${ord.shop} added to Orders`, kind: 'ok', go: 'orders' }); pushOrders(); }
+  }
+  const here = stripHash(raw.url);
+  for (const o of ordersDoc.get()) if (!o.archived && (stripHash(O.openURL(o)) === here || (o.url && stripHash(o.url) === here))) updateOrder(o.id, C.statusOf(raw.text), raw.text);
+  pushTabs();
+}
+const stripHash = (u) => String(u || '').split('#')[0];
+
+// ---------------------------------------------------------------- recently viewed + saved
+function remember(p) {
+  const list = recentDoc.get().filter(r => r.url !== p.url);
+  recentDoc.set([{ url: p.url, name: p.name, image: p.image, price: p.price, currency: p.currency, store: p.store, host: p.host, t: Date.now() }, ...list].slice(0, 40));
+  send('recent', recentDoc.get());
+}
+const savedFor = (url) => { const u = stripHash(url); return savedDoc.get().find(s => stripHash(s.url) === u); };
+function refreshSavedFrom(p) { // seeing a saved product again counts as a price check
+  const s = savedFor(p.url); if (!s) return;
+  const r = P.apply(s, p, Date.now(), { minPct: S().minDropPct });
+  savedDoc.set(savedDoc.get().map(x => (x.id === s.id ? r.item : x)));
+  announce(r.item, r.events); pushSaved();
+}
+function saveProduct(p, collection = '') {
+  if (!p || !p.url || !p.name) throw new Error('Nothing to save on this page');
+  const was = savedFor(p.url); if (was) return was;
+  const item = P.fromProduct(p, { store: p.store || storeLabel(p.url), collection });
+  item.host = hostOf(p.url);
+  savedDoc.set([item, ...savedDoc.get()].slice(0, 1000));
+  pushSaved(); pushTabs();
+  return item;
+}
+const pushSaved = () => send('saved', savedDoc.get());
+const pushOrders = () => send('orders', ordersDoc.get().map(O.view));
+
+// ---------------------------------------------------------------- notifications
+const notes = new Set();
+function notify(title, body, go) {
+  if (SELFTEST || HOOKED) { U.log('notify', title, '|', body); return; }
+  try {
+    if (!Notification.isSupported()) return;
+    const n = new Notification({ title, body, silent: false });
+    n.on('click', () => { if (!win) createWindow(); win.show(); win.focus(); send('goto', go); });
+    notes.add(n); n.on('close', () => notes.delete(n)); setTimeout(() => notes.delete(n), 3600e3);
+    n.show();
+  } catch (e) { U.log('notify failed', e.message); }
+}
+const money = (n, cur) => { try { return new Intl.NumberFormat('en-US', { style: 'currency', currency: cur || 'USD' }).format(n); } catch { return (cur ? cur + ' ' : '') + n; } };
+function announce(item, events) {
+  for (const e of events) {
+    if (e.kind === 'drop' && S().notifyDrops && item.notify !== false) { notify('Price drop', `${item.name}: ${money(e.from, item.currency)} to ${money(e.to, item.currency)} (${e.pct}% off) at ${item.store}`, { view: 'saved', id: item.id }); send('toast', { msg: `${item.name} dropped ${e.pct}%`, kind: 'ok', go: 'saved' }); }
+    if (e.kind === 'back' && S().notifyStock && item.notify !== false) { notify('Back in stock', `${item.name} is back at ${item.store}`, { view: 'saved', id: item.id }); send('toast', { msg: `${item.name} is back in stock`, kind: 'ok', go: 'saved' }); }
+  }
+}
+function updateOrder(id, st, text) {
+  const o = ordersDoc.get().find(x => x.id === id); if (!o) return false;
+  const r = O.setStatus(o, st, text);
+  ordersDoc.set(ordersDoc.get().map(x => (x.id === id ? r.entry : x)));
+  if (r.changed) {
+    const msg = r.entry.status === 'delivered' ? `${r.entry.name} was delivered` : `${r.entry.name}: ${r.entry.statusText}`;
+    if (S().notifyDelivery) notify(r.entry.status === 'delivered' ? 'Delivered' : 'Delivery update', msg, { view: 'orders', id });
+    send('toast', { msg, kind: 'ok', go: 'orders' });
+  }
+  pushOrders();
+  return r.changed;
+}
+
+// ---------------------------------------------------------------- background checks (only while Drop runs)
+// Each check opens the page out of sight in the shop session (so signed-in order pages work), reads it, closes it.
+let checking = false, hiddenWin = null;
+async function readHidden(url, waitMs = 3200) {
+  let w;
+  try {
+    w = hiddenWin = new BrowserWindow({ show: false, width: 1200, height: 900, webPreferences: { session: shopSession(), sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
+    w.webContents.setAudioMuted(true);
+    w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    await Promise.race([w.loadURL(url), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 25000))]);
+    await new Promise(r => setTimeout(r, waitMs));
+    return await collect(w.webContents);
+  } finally {
+    hiddenWin = null;
+    try { if (w && !w.isDestroyed()) { w.webContents.stop(); w.destroy(); } } catch {}
+  }
+}
+async function fetchProduct(url) {
+  // fast path: the page's HTML usually carries the Product JSON-LD; slow path: render it like a browser would
+  try {
+    const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 15000);
+    const r = await shopSession().fetch(url, { headers: { 'User-Agent': UA, Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.9' }, signal: ctl.signal }).finally(() => clearTimeout(tm));
+    if (r.ok && /html/.test(r.headers.get('content-type') || '')) { const p = X.product(X.fromHTML(await r.text(), r.url || url)); if (p && p.price != null) return p; }
+  } catch {}
+  try { return X.product(await readHidden(url, 2500)); } catch { return null; }
+}
+async function checkPrices(force = false, ids = null) {
+  const every = Math.max(1, Number(S().priceEveryH) || 6) * 3600e3;
+  const list = ids ? savedDoc.get().filter(s => ids.includes(s.id)) : P.due(savedDoc.get(), Date.now(), force ? 0 : every);
+  let n = 0;
+  for (const s of list.slice(0, ids ? 50 : 20)) {
+    if (quitting) break;
+    const p = await fetchProduct(s.url);
+    const cur = savedDoc.get().find(x => x.id === s.id); if (!cur) continue;
+    const r = P.apply(cur, p, Date.now(), { minPct: S().minDropPct });
+    savedDoc.set(savedDoc.get().map(x => (x.id === s.id ? r.item : x)));
+    announce(r.item, r.events); n++;
+    pushSaved();
+  }
+  return n;
+}
+async function checkOrders(force = false, ids = null) {
+  const { list, moved } = O.autoArchive(ordersDoc.get()); if (moved) ordersDoc.set(list);
+  const due = ids ? ordersDoc.get().filter(o => ids.includes(o.id)) : O.due(ordersDoc.get(), Date.now(), force ? 0 : 2 * 3600e3);
+  for (const o of due.slice(0, 10)) {
+    if (quitting) break;
+    const url = O.openURL(o); if (!url) continue;
+    try {
+      const raw = await readHidden(url);
+      if (!raw) continue;
+      // an order page may have grown a tracking number since: take it
+      if (!o.number) { const ord = X.order(raw); const p = ord && ord.parcels[0]; if (p && p.number) { const r = O.add(ordersDoc.get(), { ...p, orderNo: o.orderNo, host: o.host, url: o.url, source: 'auto' }); ordersDoc.set(r.list); } }
+      const fresh = ordersDoc.get().find(x => x.id === o.id) || o;
+      if (!updateOrder(fresh.id, C.statusOf(raw.text), raw.text)) { const e = ordersDoc.get().find(x => x.id === o.id); if (e) ordersDoc.set(ordersDoc.get().map(x => (x.id === o.id ? { ...x, checked: Date.now() } : x))); }
+    } catch (e) { ordersDoc.set(ordersDoc.get().map(x => (x.id === o.id ? { ...x, checked: Date.now() } : x))); U.log('order check failed', o.id, e.message); }
+  }
+  pushOrders();
+}
+async function backgroundChecks(force = false) {
+  if (checking || quitting) return;
+  checking = true; send('busy', true);
+  try { await checkOrders(force); await checkPrices(force); } catch (e) { U.log('checks failed', e.message); } finally { checking = false; send('busy', false); }
+}
+
+// ---------------------------------------------------------------- favicons: the store's own, fetched from the store, cached
+const favMem = new Map();
+const favDir = () => { const d = path.join(app.getPath('userData'), 'favicons'); try { fs.mkdirSync(d, { recursive: true }); } catch {} return d; };
+const favFile = (host) => path.join(favDir(), host.replace(/[^a-z0-9.-]/g, '_') + '.png');
+async function imageFrom(url) {
+  const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 9000);
+  try {
+    const r = await shopSession().fetch(url, { headers: { 'User-Agent': UA, Accept: 'image/avif,image/webp,image/png,image/*;q=0.8,*/*;q=0.5' }, signal: ctl.signal });
+    if (!r.ok) return null;
+    const buf = Buffer.from(await r.arrayBuffer());
+    if (buf.length < 100 || buf.length > 2e6) return null;
+    const img = nativeImage.createFromBuffer(buf);
+    if (img.isEmpty()) return null;
+    const sz = img.getSize(); if (sz.width < 16) return null;
+    return img.resize({ width: 64, height: 64, quality: 'best' }).toPNG();
+  } catch { return null; } finally { clearTimeout(tm); }
+}
+function favicon(host) {
+  host = String(host || '').toLowerCase().replace(/^www\./, '');
+  if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(host)) return Promise.resolve(null);
+  if (favMem.has(host)) return favMem.get(host);
+  const p = (async () => {
+    const f = favFile(host);
+    try { const st = fs.statSync(f); if (Date.now() - st.mtimeMs < 21 * 864e5) return st.size > 0 ? 'data:image/png;base64,' + fs.readFileSync(f).toString('base64') : null; } catch {}
+    if (OFFLINE) return null;
+    const base = ST.homeURL({ domain: host }).replace(/\/$/, '');
+    for (const u of [base + '/apple-touch-icon.png', base + '/favicon.ico']) {
+      const png = await imageFrom(u);
+      if (png) { try { fs.writeFileSync(f, png); } catch {} return 'data:image/png;base64,' + png.toString('base64'); }
+    }
+    try { fs.writeFileSync(f, ''); } catch {} // a miss is remembered too, so a store without an icon is not asked again for weeks
+    return null;
+  })();
+  favMem.set(host, p);
+  return p;
+}
+async function rememberFavicon(host, url) {
+  if (!host || OFFLINE) return;
+  try { const st = fs.statSync(favFile(host)); if (st.size > 0) return; } catch {}
+  const png = await imageFrom(url);
+  if (png) { try { fs.writeFileSync(favFile(host), png); } catch {} favMem.set(host, Promise.resolve('data:image/png;base64,' + png.toString('base64'))); }
+}
+
+// ---------------------------------------------------------------- IPC for the UI
+const updater = require('./updater');
+const h = (ch, fn) => ipcMain.handle(ch, (e, ...a) => { if (!win || e.sender !== win.webContents) throw new Error('not allowed'); return fn(...a); });
+h('info', () => ({ platform: process.platform, arch: process.arch, version: app.getVersion(), dark: nativeTheme.shouldUseDarkColors }));
+h('ready', () => { rendererReady = true; U.log('renderer ready'); });
+h('stores', () => ({ stores: ST.STORES, categories: ST.CATEGORIES, countries: ST.COUNTRIES, engines: Object.fromEntries(Object.entries(ST.ENGINES).map(([k, v]) => [k, v.name])) }));
+h('fav', (host) => favicon(host));
+h('favorites', () => favDoc.get());
+h('favorite', (domain, on) => { const list = favDoc.get().filter(d => d !== domain); favDoc.set(on ? [domain, ...list] : list); return favDoc.get(); });
+h('settings', () => settings.get());
+h('setting', (k, v) => {
+  if (!(k in DEFAULTS)) throw new Error('unknown setting');
+  if (k === 'priceEveryH') v = [1, 3, 6, 12, 24].includes(Number(v)) ? Number(v) : 6;
+  if (k === 'engine' && !ST.ENGINES[v]) v = 'google';
+  if (k === 'loginItem') { v = !!v; try { app.setLoginItemSettings({ openAtLogin: v, openAsHidden: true }); } catch {} }
+  if (k === 'collections') v = [...new Set((Array.isArray(v) ? v : []).map(x => String(x).trim().slice(0, 40)).filter(Boolean))].slice(0, 40);
+  if (k === 'searchStores') v = (Array.isArray(v) ? v : []).map(String).slice(0, 12);
+  if (typeof DEFAULTS[k] === 'boolean') v = !!v;
+  settings.patch({ [k]: v });
+  return settings.get();
+});
+// tabs
+h('tab:open', (u, o) => { const url = ST.anyStoreURL(u); if (!url) throw new Error('Not a web address'); return openTab(url, o || {}); });
+h('tab:close', (id) => closeTab(id));
+h('tab:activate', (id) => activate(id));
+h('tabs', () => tabsState());
+h('tab:nav', (id, what) => {
+  const t = tabs.get(id); if (!t) return; const wc = t.view.webContents;
+  if (what === 'back' && canNav(t, -1)) wc.goBack(); else if (what === 'fwd' && canNav(t, 1)) wc.goForward();
+  else if (what === 'reload') wc.reload(); else if (what === 'stop') wc.stop();
+  else if (what === 'external' && /^https?:/.test(t.url)) shell.openExternal(t.url);
+  else if (what === 'copy') clipboard.writeText(t.url);
+});
+h('tab:go', (id, input) => {
+  const t = tabs.get(id); const url = ST.anyStoreURL(input) || ST.productSearchURL(input, S().engine);
+  if (t) t.view.webContents.loadURL(url).catch(() => {}); else return openTab(url);
+  return id;
+});
+h('browser:rect', (r) => { viewRect = r && r.width > 20 && r.height > 20 ? r : null; layout(); });
+h('browser:split', (on) => { split = !!on; if (split && !pairId) { const ids = [...tabs.keys()].filter(i => i !== activeId); pairId = ids.length ? ids[ids.length - 1] : null; } layout(); pushTabs(); return split; });
+h('browser:focus', () => { const t = tabs.get(activeId); if (t) t.view.webContents.focus(); });
+// saved
+h('saved', () => savedDoc.get());
+h('save', (tabId, collection) => { const t = tabs.get(tabId); return saveProduct(t && t.product && { ...t.product, url: t.product.url || t.url }, collection || ''); });
+h('saveRecent', (url) => { const r = recentDoc.get().find(x => x.url === url); if (!r) throw new Error('not found'); return saveProduct(r); });
+h('saved:update', (id, patch) => {
+  const ok = {}; if (patch && 'collection' in patch) ok.collection = String(patch.collection || '').slice(0, 40); if (patch && 'notify' in patch) ok.notify = !!patch.notify; if (patch && 'name' in patch) ok.name = String(patch.name).slice(0, 160);
+  savedDoc.set(savedDoc.get().map(s => (s.id === id ? { ...s, ...ok } : s))); pushTabs(); return savedDoc.get();
+});
+h('saved:remove', (id) => { savedDoc.set(savedDoc.get().filter(s => s.id !== id)); pushTabs(); return savedDoc.get(); });
+h('saved:check', (ids) => checkPrices(true, Array.isArray(ids) ? ids : null).then(() => savedDoc.get()));
+h('recent', () => recentDoc.get());
+// orders
+h('orders', () => ordersDoc.get().map(O.view));
+h('parse', (s) => { const f = C.parse(s); return f ? { ...f, carrierName: C.carrierName(f.carrier) } : null; });
+h('carriers', () => C.LIST.map(([id, name, region]) => ({ id, name, region })));
+h('track', (input, o = {}) => {
+  const f = C.parse(input); if (!f) throw new Error("That doesn't look like a tracking number or tracking link");
+  const r = O.add(ordersDoc.get(), { number: f.number, carrier: C.CARRIERS[o.carrier] ? o.carrier : f.carrier, link: f.link, name: o.name || '', shop: o.shop || '', host: o.host || '', source: 'manual' });
+  ordersDoc.set(r.list); pushOrders();
+  setTimeout(() => checkOrders(false, [r.entry.id]).catch(() => {}), 300);
+  return { ...O.view(r.entry), added: r.added };
+});
+h('trackTab', (tabId) => {
+  const t = tabs.get(tabId); if (!t || !t.tracking.length) throw new Error('No tracking number on this page');
+  let first = null;
+  for (const f of t.tracking.slice(0, 3)) { const r = O.add(ordersDoc.get(), { ...f, host: hostOf(t.url), shop: storeLabel(t.url), url: t.url, source: 'manual' }); ordersDoc.set(r.list); first = first || r.entry; }
+  pushOrders(); setTimeout(() => checkOrders(false, [first.id]).catch(() => {}), 300);
+  return O.view(first);
+});
+h('order:update', (id, patch) => {
+  const ok = {};
+  if (patch && 'name' in patch) ok.name = String(patch.name || '').slice(0, 80) || 'Order';
+  if (patch && 'archived' in patch) ok.archived = !!patch.archived;
+  if (patch && 'carrier' in patch && C.CARRIERS[patch.carrier]) ok.carrier = patch.carrier;
+  if (patch && patch.delivered === true) { const o = ordersDoc.get().find(x => x.id === id); if (o) { const r = O.setStatus(o, { status: 'delivered', text: 'Delivered' }); ordersDoc.set(ordersDoc.get().map(x => (x.id === id ? r.entry : x))); } }
+  ordersDoc.set(ordersDoc.get().map(o => (o.id === id ? { ...o, ...ok } : o))); pushOrders(); return true;
+});
+h('order:remove', (id) => { ordersDoc.set(ordersDoc.get().filter(o => o.id !== id)); pushOrders(); return true; });
+h('order:refresh', (id) => checkOrders(true, id ? [id] : null).then(() => ordersDoc.get().map(O.view)));
+h('order:open', (id) => { const o = ordersDoc.get().find(x => x.id === id); const u = o && O.openURL(o); if (u) return openTab(u); return null; });
+h('clipboard', () => { const s = String(clipboard.readText() || '').trim().slice(0, 2000); const f = C.parse(s); return f ? { ...f, carrierName: C.carrierName(f.carrier), text: s } : null; });
+// search
+h('search:urls', (q, domains) => {
+  const stores = (Array.isArray(domains) ? domains : []).map(d => ST.STORES.find(s => s.domain === d)).filter(Boolean);
+  return { web: ST.productSearchURL(q, S().engine), engine: ST.ENGINES[S().engine].name, stores: stores.map(s => ({ domain: s.domain, name: s.name, url: ST.searchURL(s, q, S().engine), own: !!s.search })) };
+});
+// misc
+h('external', (url) => { if (/^https?:\/\//i.test(String(url))) shell.openExternal(String(url)); });
+h('copy', (s) => clipboard.writeText(String(s || '').slice(0, 2000)));
+h('checkNow', () => backgroundChecks(true));
+h('clear', async (what) => {
+  if (what === 'saved' || what === 'all') savedDoc.set([]);
+  if (what === 'orders' || what === 'all') ordersDoc.set([]);
+  if (what === 'recent' || what === 'all') recentDoc.set([]);
+  if (what === 'site' || what === 'all') { await shopSession().clearStorageData(); await shopSession().clearCache(); }
+  if (what === 'all') { favDoc.set([]); settings.set({ ...DEFAULTS }); }
+  pushSaved(); pushOrders(); send('recent', recentDoc.get()); pushTabs();
+  return true;
+});
+h('upd:state', () => updater.state());
+h('upd:check', () => updater.check(true));
+h('upd:install', () => updater.install());
+h('upd:cancel', () => updater.cancel());
+h('appearance', (mode) => {
+  if (!['system', 'light', 'dark'].includes(mode)) return;
+  nativeTheme.themeSource = mode;
+  try { fs.writeFileSync(appearanceFile(), JSON.stringify({ mode })); } catch {}
+  paintWindow();
+});
+
+// ---------------------------------------------------------------- lifecycle
+let timer = null;
+app.on('second-instance', () => { if (!win) { if (app.isReady()) createWindow(); return; } if (win.isMinimized()) win.restore(); win.show(); win.focus(); });
+app.on('window-all-closed', () => { if (!IS_MAC || SELFTEST) app.quit(); });
+app.on('activate', () => { if (!win && app.isReady() && !HOOKED) createWindow(); else if (win) win.show(); });
+app.on('before-quit', () => { quitting = true; DB.flushAll(); try { if (hiddenWin && !hiddenWin.isDestroyed()) hiddenWin.destroy(); } catch {} });
+
+function start() {
+  loadAppearance();
+  nativeTheme.on('updated', paintWindow);
+  shopSession();
+  if (!HOOKED) createWindow();
+  updater.start(send, { autoCheck: !SELFTEST && !HOOKED });
+  if (!SELFTEST && !HOOKED) {
+    setTimeout(() => backgroundChecks(false), 20000);
+    timer = setInterval(() => backgroundChecks(false), 20 * 60e3); // each item still waits for its own interval
+  }
+  if (SELFTEST) require('./selftest').run({ get win() { return win; }, tabs, openTab, closeTab, savedDoc, ordersDoc, settings, updater, UPDATE_ZIP, SELFTEST, U, ST, layout, checkPrices, checkOrders }).catch(e => { U.log('SELFTEST CRASH', e); app.exit(1); });
+}
+app.whenReady().then(start);
+
+module.exports = { createWindow, get win() { return win; }, tabs, openTab, closeTab, activate, savedDoc, ordersDoc, recentDoc, favDoc, settings, send, pushTabs, layout, readTab, checkPrices, checkOrders, updater };
