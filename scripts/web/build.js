@@ -47,6 +47,9 @@ const head = `<meta http-equiv="Content-Security-Policy" content="default-src 's
   <meta property="og:description" content="${desc}">
   <meta property="og:url" content="https://getlumen.info/drop/">
   <meta property="og:image" content="https://getlumen.info/drop/og.jpg">
+  <script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@graph': [
+    { '@type': 'WebSite', name: 'Drop', url: 'https://getlumen.info/drop/', description: 'Shop hundreds of stores in one place, save anything and watch its price, and track every parcel.' },
+    { '@type': 'SoftwareApplication', name: 'Drop', applicationCategory: 'ShoppingApplication', operatingSystem: 'macOS, Windows, Web', softwareVersion: version, url: 'https://getlumen.info/drop/', image: 'https://getlumen.info/drop/og.jpg', downloadUrl: 'https://github.com/mabdulhadi0208-afk/mabdulhadi0208-afk-cart/releases/latest', offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' } }] })}</script>
   <meta name="twitter:card" content="summary_large_image">`;
 html = html.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>\s*<meta name="viewport"[^>]*>\s*<title>Drop<\/title>/, head);
 html = html.replace('<link rel="stylesheet" href="app.css">', '<link rel="stylesheet" href="app.css">\n  <link rel="stylesheet" href="web.css">');
