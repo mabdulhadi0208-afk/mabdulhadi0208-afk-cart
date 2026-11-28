@@ -43,4 +43,6 @@ shares their look (Lumen's Nova design language) and their motion (Lumen's jelly
 
 - `npm test`: unit tests, then the Electron smoke test (under `xvfb-run` on Linux without a display).
 - `npm run shots -- /some/dir`: screenshots of every main screen, light and dark, with sample data (`scripts/sample.js`, which also serves a fake Shopify).
-- `xvfb-run -a npx electron scripts/perf.js --no-sandbox`: screen switch times and wheel-scroll frame times per screen.
+- `xvfb-run -a npx electron scripts/perf.js --no-sandbox`: Discover first-products time, store and product page load times, screen switch times and wheel-scroll frame times. `DROP_FAKE_MS=250` adds latency to the fake stores, `DROP_PERF_PROFILE=<dir>` reuses a profile (run twice to measure a relaunch).
+- Speed (1.4): the last feed is kept in localStorage (`drop-feed2:<ns>:<cat>`, off in the self test) and painted at once, then revalidated; main asks for the first feed page at start (`warmFeed`, never in SELFTEST or offline); products.json and meta.json are fetched together. No CSS transitions or entrance animations: only the press springs and loading spinners move.
+- Icon (1.4): a flat drop with a price-drop arrow cut out, on an emerald-to-teal squircle. `scripts/icon/icons.js` holds it and the concepts, `node scripts/icon/final.js` renders `build/icon.png`; `src/icon.png` is a 512 px copy; the in-app mark is `#drop-mark` in `src/ui/index.html`.

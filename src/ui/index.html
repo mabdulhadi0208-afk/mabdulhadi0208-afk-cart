@@ -10,10 +10,10 @@
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <defs>
-      <!-- the Drop mark: a tote with a drop cut out of it (the app icon's glyph) -->
-      <symbol id="drop-mark" viewBox="0 0 64 64">
-        <path d="M20.5 28V24Q20.5 15.5 28 15.5H36Q43.5 15.5 43.5 24V28" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linecap="round"/>
-        <path fill="currentColor" fill-rule="evenodd" stroke="none" d="M12.5 27H51.5Q53.6 27 53.3 29.1L50.8 48.9Q50.4 52 47.3 52H16.7Q13.6 52 13.2 48.9L10.7 29.1Q10.4 27 12.5 27ZM32 32.2S26.8 38.2 26.8 41.6A5.2 5.2 0 0 0 37.2 41.6C37.2 38.2 32 32.2 32 32.2Z"/>
+      <!-- the Drop mark (1.4): a drop with a price-drop arrow cut out of it (the app icon's glyph) -->
+      <symbol id="drop-mark" viewBox="200 210 624 624">
+        <mask id="drop-mark-cut" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><rect width="1024" height="1024" fill="#fff"/><path d="M512 470V690M424 606L512 694L600 606" fill="none" stroke="#000" stroke-width="62" stroke-linecap="round" stroke-linejoin="round"/></mask>
+        <path mask="url(#drop-mark-cut)" fill="currentColor" d="M512 214C566 304 738 440 738 604A226 226 0 1 1 286 604C286 440 458 304 512 214Z"/>
       </symbol>
     </defs>
   </svg>

@@ -20,6 +20,7 @@ for (const f of ['app.css', 'app.js', 'jelly.js']) cp('src/ui/' + f, f);
 cp('src/shopify.js', 'shopify.js');
 cp('scripts/web/shim.js', 'shim.js');
 cp('scripts/web/web.css', 'web.css');
+cp('src/icon.png', 'icon.png'); // the app icon (scripts/icon/final.js) as the favicon and apple-touch-icon
 const logos = fs.readdirSync(path.join(root, 'src/ui/logos')).filter(f => f.endsWith('.webp'));
 for (const f of logos) fs.copyFileSync(path.join(root, 'src/ui/logos', f), path.join(out, 'logos', f));
 
@@ -27,7 +28,7 @@ for (const f of logos) fs.copyFileSync(path.join(root, 'src/ui/logos', f), path.
 const mods = ['carriers', 'stores', 'prices', 'orders'];
 let lib = `'use strict';\n// Drop ${version}: src/${mods.join('.js, src/')}.js for the browser (built by scripts/web/build.js)\n(function () {\n  const M = {};\n  const req = (n) => M[n.replace(/^\\.\\//, '').replace(/\\.js$/, '')];\n`;
 for (const m of mods) lib += `  (function () {\n    const module = { exports: {} }, exports = module.exports, require = req;\n${fs.readFileSync(path.join(root, 'src', m + '.js'), 'utf8')}\n    M['${m}'] = module.exports;\n  })();\n`;
-lib += `  window.DROP_SKIP = ${fs.readFileSync(path.join(__dirname, 'redirects.json'), 'utf8').trim()}; // Shopify stores that redirect: a browser cannot follow those across sites\n  window.DropLib = M;\n  window.DROP_LOGOS = ${JSON.stringify(logos.map(f => f.slice(0, -5)))};\n})();\n`;
+lib += `  window.DROP_SKIP = ${fs.readFileSync(path.join(__dirname, 'redirects.json'), 'utf8').trim()}; // Shopify stores that redirect: a browser cannot follow those across sites\n  window.DropLib = M;\n  window.DROP_VERSION = ${JSON.stringify(version)};\n  window.DROP_LOGOS = ${JSON.stringify(logos.map(f => f.slice(0, -5)))};\n})();\n`;
 fs.writeFileSync(path.join(out, 'lib.js'), lib);
 
 // the page: the app's index.html with the web's head, its own scripts and a CSP that lets it reach the stores

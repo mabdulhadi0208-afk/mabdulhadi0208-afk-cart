@@ -53,6 +53,8 @@ npm ci
 npm start          # run Drop
 npm test           # unit tests and the Electron smoke test
 npm run shots -- /tmp/drop-shots
-xvfb-run -a npx electron scripts/perf.js --no-sandbox   # screen switch and scroll frame times
+xvfb-run -a npx electron scripts/perf.js --no-sandbox   # feed, store and product load times, screen switch and scroll frame times
+                   # DROP_FAKE_MS=250 adds latency to the fake stores; DROP_PERF_PROFILE=<dir> reuses a profile (a relaunch)
+node scripts/icon/final.js          # renders the icon (build/icon.png, build/icon.svg) from scripts/icon/icons.js
 node scripts/web/build.js ../site   # Drop on the web, into <site>/drop/
 ```

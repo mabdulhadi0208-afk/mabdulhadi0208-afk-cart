@@ -1,10 +1,12 @@
-const { chromium } = require('playwright'); const fs = require('fs'); const { frame, G, PAL } = require('./icons');
-const combos = [['e','lagoon'],['f','lagoon'],['g','lagoon'],['h','lagoon'],['a','emerald'],['b','citrus'],['f','emerald'],['final','final']];
+// The concept sheet: each concept big, at 32 px and 16 px, on light and dark, next to the 1.3 icon.
+// node scripts/icon/sheet.js <out.png> [old icon.png]
+const { chromium } = require('playwright'); const fs = require('fs'); const { frame, G } = require('./icons');
 (async () => {
-  const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1680, height: 980 } });
-  const cells = combos.map(([g, c], i) => { const svg = frame(g + c, PAL[c][0], G[g], PAL[c][1]); fs.writeFileSync(`${g}-${c}.svg`, svg); const uri = 'data:image/svg+xml;base64,' + Buffer.from(svg).toString('base64');
-    return `<div class=c><img src="${uri}" width=300 height=300><div class=s><img src="${uri}" width=64><img src="${uri}" width=32><img src="${uri}" width=16></div><b>${String.fromCharCode(65+i)}. ${g === "final" ? "Picked: emerald tote with a drop" : "glyph " + g + ", " + c}</b></div>`; }).join('');
-  await p.setContent(`<style>body{margin:0;padding:30px;font:600 15px system-ui;background:linear-gradient(135deg,#f3f5fb,#e3e8f3);display:grid;grid-template-columns:repeat(4,1fr);gap:24px}.c{background:#fff;border-radius:24px;padding:16px;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.08)}.s{display:flex;gap:16px;justify-content:center;align-items:center;margin:6px 0;padding:8px;border-radius:12px;background:#1b1e2b}</style>${cells}`);
-  await p.waitForTimeout(300);
-  await p.screenshot({ path: process.argv[2] || 'icon-concepts.png' });
-  await b.close(); })();
+  const out = process.argv[2]; const old = process.argv[3] && fs.existsSync(process.argv[3]) ? 'data:image/png;base64,' + fs.readFileSync(process.argv[3]).toString('base64') : '';
+  const url = (svg) => 'data:image/svg+xml;base64,' + Buffer.from(svg).toString('base64');
+  const items = [['1.3 (now)', old], ...['arrow', 'tag', 'mono', 'fold'].map(k => [k, url(frame(k, G[k]))])];
+  const col = ([n, u]) => `<div class="c"><b>${n}</b><img src="${u}" width="240"><div class="row l"><img src="${u}" width="32"><img src="${u}" width="16"></div><div class="row d"><img src="${u}" width="32"><img src="${u}" width="16"></div></div>`;
+  const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1400, height: 520 } });
+  await p.setContent(`<style>body{margin:0;font:600 18px system-ui;background:#fff;display:flex;gap:20px;padding:24px}.c{display:flex;flex-direction:column;align-items:center;gap:12px}.row{display:flex;gap:18px;align-items:center;justify-content:center;width:240px;height:64px;border-radius:12px}.l{background:#eef2f1}.d{background:#15191b}</style>${items.map(col).join('')}`);
+  await p.waitForTimeout(300); await p.screenshot({ path: out }); await b.close();
+})();

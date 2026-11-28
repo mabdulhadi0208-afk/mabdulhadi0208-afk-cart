@@ -67,7 +67,7 @@ function hook(srv, base) {
     const u = new URL(req.url, 'http://x');
     const m = /^\/pic\/(\w+)\.svg$/.exec(u.pathname); if (m && PICS[m[1]]) { res.writeHead(200, { 'Content-Type': 'image/svg+xml' }); return res.end(svg(m[1])); }
     const s = /^\/fake\/([^/]+)(\/.*)$/.exec(u.pathname);
-    if (s) { const j = fakeShopify(base, s[1], s[2]); if (j) { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify(j)); } res.writeHead(404); return res.end(); }
+    if (s) { const j = fakeShopify(base, s[1], s[2]); const ms = Number(process.env.DROP_FAKE_MS || 0); if (j && ms) { setTimeout(() => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(j)); }, ms); return; } if (j) { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify(j)); } res.writeHead(404); return res.end(); }
     orig(req, res);
   });
   process.env.DROP_SHOPIFY_BASE = base + '/fake';

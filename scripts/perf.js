@@ -11,7 +11,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const prof = fs.mkdtempSync(path.join(os.tmpdir(), 'drop-perf-'));
+const prof = process.env.DROP_PERF_PROFILE || fs.mkdtempSync(path.join(os.tmpdir(), 'drop-perf-')); // reuse a profile to measure a relaunch (warm cache)
+fs.mkdirSync(prof, { recursive: true });
 app.setPath('userData', prof);
 app.on('window-all-closed', () => {});
 const wait = (ms) => new Promise(r => setTimeout(r, ms));
@@ -27,11 +28,27 @@ app.whenReady().then(async () => {
   const M = require('../src/main.js');
   const win = M.createWindow({ width: 1320, height: 860, show: true });
   const js = (c) => win.webContents.executeJavaScript(c);
-  for (let i = 0; i < 100 && !(await js('!!window.__drop').catch(() => false)); i++) await wait(100);
+  const tBoot = Date.now();
+  for (let i = 0; i < 2000 && !(await js(`document.querySelectorAll('#feed .pc:not(.skel)').length > 0`).catch(() => false)); i++) await wait(5);
+  const feedBoot = Date.now() - tBoot;
+  await js(`window.__perfFeed = ${feedBoot}; 1`);
   await wait(800);
   await js(`document.querySelector('[data-intro-done]') && document.querySelector('[data-intro-done]').click(); 1`);
   await wait(1200);
   const out = {};
+  // load times: Discover's first products (the boot above was cold; this measures a fresh feed after a category round trip),
+  // a store page, a product page. DROP_FAKE_MS adds network latency to each fake Shopify answer.
+  const until = (cond) => js(`new Promise(r => { const t0 = performance.now(); const f = () => (${cond}) ? r(performance.now() - t0) : setTimeout(f, 5); f(); })`);
+  out.load = {
+    feedColdMs: +(await js('window.__perfFeed || 0')).toFixed(0),
+    storeMs: +(await js(`(window.__drop.openNativeStore('allbirds.com'), 0)`), await until(`document.querySelectorAll('#sgrid .pc:not(.skel)').length >= 2`)).toFixed(0),
+  };
+  await js(`window.__drop.go('home')`); await wait(300);
+  await js(`window.__drop.openNativeStore('gymshark.com'.replace('gymshark.com', window.__drop.S.stores.filter(s => s.shopify)[3].domain))`); await until(`document.querySelectorAll('#sgrid .pc-open').length >= 2`);
+  out.load.productMs = +(await js(`new Promise(r => { const t0 = performance.now(); document.querySelector('#sgrid .pc-open').click(); const f = () => document.querySelector('.pp-info .pill') && !/Checking/.test(document.querySelector('.pp-info .pill').textContent) ? r(performance.now() - t0) : setTimeout(f, 5); f(); })`)).toFixed(0);
+  out.load.productFirstPaintMs = +(await js(`(window.__drop.back(), new Promise(r => { const t0 = performance.now(); document.querySelector('#sgrid .pc-open').click(); requestAnimationFrame(() => r(performance.now() - t0)); }))`)).toFixed(0);
+  console.log('PERF load', JSON.stringify(out.load));
+  await js(`window.__drop.go('home')`); await wait(300);
   for (const v of VIEWS) {
     const sw = [];
     for (let k = 0; k < 4; k++) {

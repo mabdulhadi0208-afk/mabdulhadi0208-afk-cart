@@ -467,7 +467,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 // ---------------------------------------------------------------- IPC for the UI
 const updater = require('./updater');
 const h = (ch, fn) => ipcMain.handle(ch, (e, ...a) => { if (!win || e.sender !== win.webContents) throw new Error('not allowed'); return fn(...a); });
-h('info', () => ({ platform: process.platform, arch: process.arch, version: app.getVersion(), dark: nativeTheme.shouldUseDarkColors }));
+h('info', () => ({ platform: process.platform, arch: process.arch, version: app.getVersion(), dark: nativeTheme.shouldUseDarkColors, selftest: !!SELFTEST, ns: process.env.DROP_SHOPIFY_BASE || '' }));
 h('ready', () => { rendererReady = true; U.log('renderer ready'); });
 h('stores', () => ({ logos: [...BUNDLED], stores: ST.STORES, categories: ST.CATEGORIES, countries: ST.COUNTRIES, engines: Object.fromEntries(Object.entries(ST.ENGINES).map(([k, v]) => [k, v.name])) }));
 h('fav', (host) => favicon(host));
@@ -553,10 +553,17 @@ h('search:urls', (q, domains) => {
   return { web: ST.productSearchURL(q, S().engine), engine: ST.ENGINES[S().engine].name, stores: stores.map(s => ({ domain: s.domain, name: s.name, url: ST.searchURL(s, q, S().engine), own: !!s.search })) };
 });
 // native Shopify stores
-h('shop:feed', async (o = {}) => {
-  const domains = SH.feedOrder(ST.STORES, favDoc.get(), { cat: ST.CAT_IDS.has(o.cat) ? o.cat : '', day: today() });
-  return shop.feed({ domains, cursor: Math.max(0, o.cursor | 0), want: 24, perStore: o.cat ? 6 : 4 });
-});
+// 1.4: the first page of Discover is asked for as Drop starts, before the window paints; the renderer's first ask
+// gets that same answer (or the one in flight). Never in the self test or offline, so the release gate stays the same.
+let feedWarm = null;
+function feedPage(o = {}) {
+  const cat = ST.CAT_IDS.has(o.cat) ? o.cat : '', cursor = Math.max(0, o.cursor | 0);
+  if (feedWarm && !cat && !cursor) { const p = feedWarm; feedWarm = null; return p; }
+  const domains = SH.feedOrder(ST.STORES, favDoc.get(), { cat, day: today() });
+  return shop.feed({ domains, cursor, want: 24, perStore: cat ? 6 : 4 }).then(r => ({ ...r, ns: process.env.DROP_SHOPIFY_BASE || '' }));
+}
+function warmFeed() { if (SELFTEST || (OFFLINE && !process.env.DROP_SHOPIFY_BASE)) return; feedWarm = feedPage({}); feedWarm.catch(() => { feedWarm = null; }); }
+h('shop:feed', (o = {}) => feedPage(o));
 h('shop:store', async (domain, page = 1) => {
   const s = shopifyStore(domain); if (!s) throw new Error('Not a Shopify store');
   const items = await shop.products(domain, Math.max(1, page | 0), 30);
@@ -611,6 +618,7 @@ function start() {
   loadAppearance();
   nativeTheme.on('updated', paintWindow);
   shopSession();
+  warmFeed();
   if (!HOOKED) createWindow();
   updater.start(send, { autoCheck: !SELFTEST && !HOOKED });
   if (!SELFTEST && !HOOKED) {
