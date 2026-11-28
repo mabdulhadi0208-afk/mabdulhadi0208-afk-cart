@@ -51,6 +51,10 @@ app.whenReady().then(async () => {
     };
     const go = (v) => `window.__drop.go('${v}')`;
     await shot('home', [go('home')], 2500);
+    await shot('home-feed', [go('home'), `(() => { const f = document.getElementById('feed-cats'); if (f) document.getElementById('view').scrollTop = f.offsetTop - 120; })()`], 1500);
+    await shot('home-desk', [go('settings'), go('home'), `document.getElementById('view').scrollTop = document.getElementById('home-top').offsetTop - 40`], 1500);
+    await shot('search-panel', [go('home'), `document.getElementById('q-trig').click()`], 600);
+    await js(`window.__drop && document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`); await wait(300);
     await shot('store', [`window.__drop.openNativeStore('allbirds.com')`], 2500);
     await shot('product', [`window.__drop.go('home')`, `window.__drop.openNativeStore('allbirds.com')`, `setTimeout(() => document.querySelector('#sgrid .pc-open') && document.querySelector('#sgrid .pc-open').click(), 1200)`], 3000);
     await shot('store-other', [`window.__drop.go('home')`, `window.__drop.openNativeStore('amazon.com')`]);

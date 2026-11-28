@@ -112,7 +112,7 @@
     updState: async () => ({ status: 'idle' }), updCheck: nothing, updInstall: nothing, updCancel: nothing, appearance: nothing,
     onTabs: on('tabs'), onSaved: on('saved'), onOrders: on('orders'), onRecent: on('recent'), onToast: on('toast'), onGoto: on('goto'), onKey: on('key'), onBusy: on('busy'), onUpdater: on('updater'), onRates: on('rates'),
   };
-  // the download popup on the first visit (remembered once closed) and the Download button, top left, always there
+  // the download popup on the first visit (remembered once closed) and the Download button in the masthead, always there
   const MAC = 'https://github.com/mabdulhadi0208-afk/mabdulhadi0208-afk-cart/releases/latest/download/Drop-mac-arm64.dmg';
   const WIN = 'https://github.com/mabdulhadi0208-afk/mabdulhadi0208-afk-cart/releases/latest/download/Drop-win-x64.exe';
   try { if (localStorage.getItem('drop-welcomed') == null) localStorage.setItem('drop-welcomed', 'true'); } catch {} // the popup is the web welcome
@@ -133,10 +133,11 @@
     function close() { d.classList.remove('on'); d.hidden = true; ls.set('popupSeen', true); }
   }
   window.dropWeb = { download };
-  // the Download button, top left, goes to Drop's page on getlumen.info (what it does, and the Mac and Windows downloads)
+  // the Download button (in the masthead since 1.6) goes to Drop's page on getlumen.info (what it does, and the Mac and Windows downloads)
   const btn = document.createElement('a');
   btn.id = 'web-dl'; btn.className = 'btn btn-solid small web-dl'; btn.href = '/#get-drop'; btn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/></svg>Download';
-  document.body.appendChild(btn);
+  (document.getElementById('top-r') || document.body).appendChild(btn); // 1.6: in the masthead, on the right
+
   if (!ls.get('popupSeen', false)) setTimeout(download, 600);
   // Saved prices: checked when the page opens (the app checks in the background)
   setTimeout(() => { checkPrices(null).catch(() => {}); }, 4000);
