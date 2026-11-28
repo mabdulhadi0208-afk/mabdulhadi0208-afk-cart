@@ -17,6 +17,7 @@ const ST = require('./stores');
 const SH = require('./shopify');
 const CU = require('./currency');
 const TA = require('./taste');
+const SR = require('./search');
 const DATA = require('./data');
 
 const IS_MAC = process.platform === 'darwin';
@@ -648,6 +649,24 @@ h('shop:search', async (q, domain) => {
   q = String(q || '').trim().slice(0, 80); if (!q) return [];
   if (domain) return shopifyStore(domain) ? shop.storeSearch(domain, q, 10) : [];
   return shop.search(q, SH.searchOrder(ST.STORES, favDoc.get(), 12), 4);
+});
+// 1.7.1: search that finds real products: about 48 stores at once (followed, then the query's own categories, then
+// what the person shops, then a spread), eight at a time; each store's answer goes to the window as it arrives
+// ('search:batch'), and the renderer ranks, filters and sorts. A new search stops the one before.
+let searchRun = null;
+const searchPool = (q, n = 48) => {
+  const P = S().personalise ? taste.profile() : null;
+  return SR.pickStores(ST.STORES, q, { favs: favDoc.get(), tasteCats: P ? TA.top(P.cats, 3) : [], kindOf: (x) => TA.kindOf({ title: x }).kind, related: TA.related, cats: ST.CATEGORIES, n });
+};
+h('shop:searchAll', (q, id) => {
+  q = String(q || '').trim().slice(0, 80); id = String(id || '');
+  if (searchRun) searchRun.cancel();
+  if (!q) return { total: 0 };
+  const domains = searchPool(q), wc = win && win.webContents;
+  const send = (d) => { if (wc && !wc.isDestroyed()) wc.send('search:batch', d); };
+  const run = searchRun = SR.fanOut({ q, domains, conc: 8, ask: (d, qq) => shop.storeSearch(d, qq, 10), onStore: (items, info) => send({ id, items, ...info, done: info.answered >= info.total }) });
+  run.done.then(() => { if (searchRun === run) searchRun = null; }).catch(() => {});
+  return { total: domains.length, domains };
 });
 h('shop:save', (p, variant, collection) => {
   if (!p || !p.handle || !/^https:\/\//.test(p.base || '') || !ST.STORES.some(s => s.shopify && SH.baseOf(s.domain) === p.base)) throw new Error('Not a store product');

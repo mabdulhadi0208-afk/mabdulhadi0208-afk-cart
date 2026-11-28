@@ -23,6 +23,8 @@ for (const f of ['app.css', 'app.js', 'jelly.js']) cp('src/ui/' + f, f);
 cp('src/shopify.js', 'shopify.js');
 cp('src/currency.js', 'currency.js');
 cp('src/taste.js', 'taste.js');
+cp('src/search.js', 'search.js');
+cp('src/ui/uisounds.js', 'uisounds.js');
 cp('src/data.js', 'data.js');
 fs.mkdirSync(path.join(out, 'fonts'), { recursive: true });
 for (const f of fs.readdirSync(path.join(root, 'src/ui/fonts'))) fs.copyFileSync(path.join(root, 'src/ui/fonts', f), path.join(out, 'fonts', f));
@@ -36,7 +38,7 @@ for (const f of logos) fs.copyFileSync(path.join(root, 'src/ui/logos', f), path.
 const mods = ['carriers', 'stores', 'prices', 'orders'];
 let lib = `'use strict';\n// Drop ${version}: src/${mods.join('.js, src/')}.js for the browser (built by scripts/web/build.js)\n(function () {\n  const M = {};\n  const req = (n) => M[n.replace(/^\\.\\//, '').replace(/\\.js$/, '')];\n`;
 for (const m of mods) lib += `  (function () {\n    const module = { exports: {} }, exports = module.exports, require = req;\n${fs.readFileSync(path.join(root, 'src', m + '.js'), 'utf8')}\n    M['${m}'] = module.exports;\n  })();\n`;
-lib += `  window.DROP_SKIP = ${fs.readFileSync(path.join(__dirname, 'redirects.json'), 'utf8').trim()}; // Shopify stores that redirect: a browser cannot follow those across sites\n  window.DropLib = M;\n  window.DROP_VERSION = ${JSON.stringify(version)};\n  window.DROP_LOGOS = ${JSON.stringify(logos.map(f => f.slice(0, -5)))};\n})();\n`;
+lib += `  window.DROP_SKIP = ${JSON.stringify(JSON.parse(fs.readFileSync(path.join(__dirname, 'redirects.json'), 'utf8')).filter(d => !(d in JSON.parse(fs.readFileSync(path.join(__dirname, 'redirect-hosts.json'), 'utf8')))))};\n  window.DROP_REDIRECT = ${fs.readFileSync(path.join(__dirname, 'redirect-hosts.json'), 'utf8').replace(/\s+/g, ' ').trim()}; // 1.7.1: where those stores redirect to, asked directly (their JSON there allows other sites)\n  window.DropLib = M;\n  window.DROP_VERSION = ${JSON.stringify(version)};\n  window.DROP_LOGOS = ${JSON.stringify(logos.map(f => f.slice(0, -5)))};\n})();\n`;
 fs.writeFileSync(path.join(out, 'lib.js'), lib);
 
 // the page: the app's index.html with the web's head, its own scripts and a CSP that lets it reach the stores
@@ -62,9 +64,10 @@ const head = `<meta http-equiv="Content-Security-Policy" content="default-src 's
   <meta name="twitter:card" content="summary_large_image">`;
 html = html.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>\s*<meta name="viewport"[^>]*>\s*<title>Drop<\/title>/, head);
 html = html.replace('<link rel="stylesheet" href="app.css">', '<link rel="stylesheet" href="app.css">\n  <link rel="stylesheet" href="web.css">');
-html = html.replace('  <script src="../shopify.js"></script>', '  <script src="lib.js"></script>\n  <script src="shopify.js"></script>\n  <script src="currency.js"></script>\n  <script src="taste.js"></script>\n  <script src="data.js"></script>\n  <script src="shim.js"></script>');
+html = html.replace('  <script src="../shopify.js"></script>', '  <script src="lib.js"></script>\n  <script src="shopify.js"></script>\n  <script src="currency.js"></script>\n  <script src="taste.js"></script>\n  <script src="search.js"></script>\n  <script src="data.js"></script>\n  <script src="shim.js"></script>');
 html = html.replace('  <script src="../currency.js"></script>\n', '');
 html = html.replace('  <script src="../taste.js"></script>\n', '');
+html = html.replace('  <script src="../search.js"></script>\n', '');
 html = html.replace('  <script src="../data.js"></script>\n', '');
 html = html.replace('<body>', '<body class="web">');
 if (!html.includes('shim.js') || !html.includes('canonical')) throw new Error('index.html did not take the web head');

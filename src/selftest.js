@@ -12,7 +12,7 @@ const { app } = require('electron');
 function server() {
   const st = { price: '129.00', avail: 'InStock' };
   const dir = path.join(__dirname, 'selftest');
-  const srv = http.createServer((req, res) => {
+  const srv = http.createServer(async (req, res) => {
     const u = new URL(req.url, 'http://x');
     if (u.pathname === '/img/throw.svg') { res.writeHead(200, { 'Content-Type': 'image/svg+xml' }); return res.end(fs.readFileSync(path.join(dir, 'throw.svg'))); }
     if (u.pathname === '/store.html' || u.pathname === '/order.html') {
@@ -32,7 +32,18 @@ function server() {
       const dress = (p, i) => (kinds ? { ...p, title: kinds[i % 2] + ' ' + (i + 1), product_type: kinds[2] } : p);
       if (m[2] === '/products.json') return send(+u.searchParams.get('page') > 1 ? { products: [] } : { products: fx('shopify-products.json').products.map(dress) });
       if (m[2] === '/meta.json') return send(fx('shopify-meta.json'));
-      if (m[2] === '/search/suggest.json') return send(fx('shopify-suggest.json'));
+      // 1.7.1: the fake search answers like a real store (only what matches the words), and every fourth store has
+      // its search turned off (404), so Drop falls back to matching its product list
+      if (m[2] === '/search/suggest.json') {
+        const q = String(u.searchParams.get('q') || '').toLowerCase();
+        if (!q) return send(fx('shopify-suggest.json'));
+        if ([...m[1]].reduce((a, c) => a + c.charCodeAt(0), 0) % 4 === 0) { res.writeHead(404); return res.end(); }
+        const ws = q.split(/\s+/).filter(Boolean).map(w => w.replace(/s$/, ''));
+        // some stores answer slowly, so the results can be seen streaming in
+        if ([...m[1]].reduce((a, c) => a + c.charCodeAt(0), 0) % 3 === 1) await new Promise(r => setTimeout(r, 1500));
+        const all = fx('shopify-products.json').products.map(dress).filter(p => ws.some(w => (p.title + ' ' + p.product_type).toLowerCase().includes(w)));
+        return send({ resources: { results: { products: all.map(p => ({ id: p.id, title: p.title, handle: p.handle, vendor: p.vendor, type: p.product_type, available: true, price: p.variants[0].price, compare_at_price_max: p.variants[0].compare_at_price, image: p.images[0] && p.images[0].src, body: '' })) } } });
+      }
       if (/^\/products\/[\w-]+\.json$/.test(m[2])) { const h = m[2].slice(10, -5); const all = fx('shopify-products.json').products, i = all.findIndex(x => x.handle === h); if (i >= 0) return send({ product: dress(all[i], i) }); }
     }
     res.writeHead(404); res.end('not found');
@@ -218,6 +229,27 @@ async function run(ctx) {
     await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: ',', ${mod}: true }))`);
     check(await waitFor(() => js(`window.__drop.S.view === 'settings'`), 2000, 'shortcut'), 'Cmd comma opens Settings');
     check(await js(`!!document.querySelector('[data-export]') && !!document.querySelector('[data-import]') && !document.querySelector('[data-accent]')`), 'Settings has export and import, and no colour picker');
+  });
+  // 1.7.1: search finds real products from many stores at once, streams them in, and filters and sorts them
+  await T('search', async () => {
+    await js(`window.__drop.S.srch = null; window.__drop.S.searchQ = 'Lamps'; window.__drop.S.view = 'search'; window.__drop.render()`);
+    const first = await waitFor(() => js(`(() => { const R = window.__drop.S.srch; return R && R.answered > 0 && document.querySelectorAll('#sr-results .pc:not(.skel)').length > 0 ? { answered: R.answered, total: R.total, done: R.done, n: document.querySelectorAll('#sr-results .pc:not(.skel)').length } : null; })()`), 15000, 'first search results');
+    check(first.total >= 20, `the search asks many stores at once (${first.total})`);
+    check(first.n > 0 && !first.done, `results show as stores answer, before every store has (${first.n} pieces after ${first.answered} of ${first.total} stores${first.done ? '' : ', still looking'})`);
+    const done = await waitFor(() => js(`(() => { const R = window.__drop.S.srch; return R && R.done ? { stores: new Set(R.ranked.map(p => p.domain)).size, n: R.ranked.length, lamps: R.ranked.every(p => /lamp/i.test(p.title + ' ' + p.type)), cnt: document.getElementById('sr-count').textContent } : null; })()`), 30000, 'search done');
+    check(done.n >= 4 && done.stores >= 2, `every answer is ranked into one list (${done.cnt})`);
+    check(done.lamps, '"Lamps" finds lamps (plurals do not matter), and nothing that does not match');
+    check(/from \d+ stores?/.test(done.cnt), `the header counts pieces and stores ("${done.cnt}")`);
+    check(await js(`document.querySelectorAll('#sr-filters [data-sf^="store:"]').length >= 2 && !!document.querySelector('#sr-filters [data-sf="sale"]') && !!document.querySelector('#sr-filters [data-sf="stock"]')`), 'store, on sale and in stock filters show');
+    const st = await js(`(() => { const b = document.querySelector('#sr-filters [data-sf^="store:"]'); const d = b.dataset.sf.slice(6); b.click(); return d; })()`); await wait(200);
+    check(await js(`(() => { const ds = [...document.querySelectorAll('#sr-results .pc:not(.skel) .pc-store')].map(b => b.dataset.sopen); return ds.length > 0 && ds.every(d => d === ${JSON.stringify(st)}); })()`), 'a store chip narrows the results to that store');
+    await js(`document.querySelector('#sr-filters [data-sf="clear"]').click()`); await wait(200);
+    await js(`document.querySelector('[data-srsort="low"]').click()`); await wait(200);
+    const prices = await js(`window.__drop.S.srch && (() => { const R = window.__drop.S.srch; return [...document.querySelectorAll('#sr-results .pc:not(.skel) [data-pp]')].map(b => R.ranked.find(p => p.key === b.dataset.pp)).filter(Boolean).map(p => p.price); })()`);
+    check(prices.length >= 3 && prices.every((p, i) => i === 0 || p >= prices[i - 1] - 0.001), `Price, low sorts cheapest first (${prices.slice(0, 5).join(', ')})`);
+    await js(`window.__drop.S.srch = null; window.__drop.S.searchQ = 'zzqx nothing'; window.__drop.render()`);
+    await waitFor(() => js(`window.__drop.S.srch && window.__drop.S.srch.done`), 30000, 'empty search');
+    check(await js(`/No pieces for/.test(document.getElementById('sr-results').textContent)`), 'a search with no results says so and suggests other searches');
   });
   await T('views', async () => {
     for (const v of ['home', 'search', 'settings', 'stores', 'orders', 'saved', 'shop', 'home']) { await js(`window.__drop.go('${v}')`); await wait(250); }

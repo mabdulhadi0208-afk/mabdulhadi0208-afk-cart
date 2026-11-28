@@ -83,6 +83,10 @@
   // ---------- motion: Lumen's Jelly, only the press springs, calm by default ----------
   function setMotion(m) { S.motion = ['jelly', 'calm', 'off'].includes(m) ? m : 'calm'; store.set('drop-motion2', S.motion); document.body.dataset.motion = S.motion; if (window.Jelly) Jelly.setMode(S.motion); }
   setMotion(store.get('drop-motion2', 'calm'));
+  // 1.7.1 (the owner: "also add hover and click sounds to every site and app"): soft interface sounds, made with Web
+  // Audio (uisounds.js, the same in Drop, Surge and Grab). On by default; Settings, Interface sounds. Kept in this
+  // computer's (or browser's) storage, like Motion.
+  S.sounds = store.get('drop-sounds', true); S.soundVol = store.get('drop-sound-vol', 0.7);
   if (window.Jelly) Jelly.init({ press: '.btn, .chip, .ibtn, .nav-btn, .pc-save, .seg-b, .ov, .fr, .qs, .pchip, .tg, .sw, .q-trig, .cat, .stc, .cmd-o' });
 
   // ---------- 1.6 motion: the flow hover follows the pointer in and out; first batches rise in a stagger ----------
@@ -94,9 +98,13 @@
     const t = e.target && e.target.closest ? e.target.closest(FLOW) : null;
     if (!t || (e.relatedTarget && t.contains(e.relatedTarget))) return;
     const r = t.getBoundingClientRect();
-    t.style.setProperty('--fx', Math.round(e.clientX - r.left) + 'px'); t.style.setProperty('--fy', Math.round(e.clientY - r.top) + 'px');
+    const x = e.clientX - r.left, y = e.clientY - r.top;
+    // 1.7.1: the circle is sized from the button's own box: twice the way to its farthest corner, so it just covers it
+    const d = 2 * Math.hypot(Math.max(x, r.width - x), Math.max(y, r.height - y)) + 2;
+    t.style.setProperty('--fx', Math.round(x) + 'px'); t.style.setProperty('--fy', Math.round(y) + 'px'); t.style.setProperty('--fd', Math.ceil(d) + 'px');
   };
   document.addEventListener('pointerover', flowAt, { passive: true });
+  if (window.UISounds) UISounds.init({ hover: FLOW, press: FLOW + ', .tg, .pc-open, .pc-store, .stc, .stile, .arr, .lnk, .cat, .sw, .theme, .t-x, .in-card', enabled: () => S.sounds !== false, volume: () => S.soundVol });
   document.addEventListener('pointerout', flowAt, { passive: true });
   let scrollT = null;
   view.addEventListener('scroll', () => { if (!scrollT) view.classList.add('scrolling'); clearTimeout(scrollT); scrollT = setTimeout(() => { scrollT = null; view.classList.remove('scrolling'); }, 160); }, { passive: true });
@@ -710,28 +718,96 @@
     const st = S.settings.searchStores && S.settings.searchStores.length ? S.settings.searchStores : ['amazon.com', 'ebay.com', 'walmart.com', 'target.com', 'etsy.com', 'bestbuy.com'];
     return st.filter(d => S.stores.some(s => s.domain === d));
   }
+  // 1.7.1 (the owner: "make drops searches actually look"): a search asks about 48 stores at once (src/search.js picks
+  // them: followed, the query's own categories, what you shop, a spread), and the results stream in as each store
+  // answers, ranked by how well they match. An editorial header with a live count, filter chips (category, store,
+  // price, on sale, in stock), sorting, the stores and parcels that match, and the stores' own search pages below.
+  const SR = window.DropSearch;
+  let srSeq = 0, srPaintT = 0;
+  const srValue = (p) => { if (!(p.price > 0)) return null; const w = wantCur(), c = p.currency || 'USD'; if (!w || w === c || !S.rates) return p.price; const v = CU.convert(p.price, c, w, S.rates); return v == null ? p.price : v; };
+  function startSearch(q) {
+    const R = S.srch = { q, id: 's' + (++srSeq), raw: [], ranked: [], rankedN: -1, answered: 0, total: 0, done: false, f: {}, sort: 'rel', shown: 48, stores: new Set() };
+    G.shopSearchAll(q, R.id).then(r => { if (S.srch !== R) return; R.total = r && r.total || 0; if (!R.total) R.done = true; paintSearch(); }).catch(() => { R.done = true; paintSearch(); });
+    return R;
+  }
+  if (G.onSearch) G.onSearch((d) => {
+    const R = S.srch; if (!R || !d || d.id !== R.id) return;
+    if (d.items && d.items.length) { R.raw.push(...d.items); R.stores.add(d.domain); }
+    R.answered = d.answered; R.total = d.total; if (d.done) R.done = true;
+    // the screen repaints at most every 220 ms while stores answer (and at once when the last one does)
+    if (S.view !== 'search') return;
+    if (R.done) { clearTimeout(srPaintT); srPaintT = 0; paintSearch(); } else if (!srPaintT) srPaintT = setTimeout(() => { srPaintT = 0; paintSearch(); }, 220);
+  });
+  const srRanked = (R) => { if (R.rankedN !== R.raw.length) { R.ranked = SR.rank(R.raw, R.q); R.rankedN = R.raw.length; } return R.ranked; };
+  const srBands = (R) => SR.priceBands(srRanked(R).map(srValue).filter(v => v != null));
+  const bandLabel = ([lo, hi]) => (lo == null ? 'Under ' + moneyBare(hi) : hi == null ? moneyBare(lo) + ' and up' : moneyBare(lo) + ' to ' + moneyBare(hi));
+  function moneyBare(v) { const w = wantCur() || 'USD'; try { return CU.format(v, w).replace(/\.00$/, ''); } catch { return String(Math.round(v)); } }
+  function srChips(R) {
+    const all = srRanked(R), F = SR.facets(all), f = R.f, bands = srBands(R);
+    const chip = (key, label, on, n) => `<button class="chip${on ? ' on' : ''}" data-sf="${esc(key)}">${esc(label)}${n != null ? `<em>${n}</em>` : ''}</button>`;
+    const cats = F.cats.slice(0, 6).map(([c, n]) => chip('cat:' + c, catName(c), f.cat === c, n)).join('');
+    const stores = F.stores.slice(0, 6).map(s => chip('store:' + s.domain, s.name, f.store === s.domain, s.n)).join('');
+    const price = bands.map((b, i) => chip('price:' + i, bandLabel(b), f.band === i)).join('');
+    const sort = `<div class="seg">${[['rel', 'Relevance'], ['low', 'Price, low'], ['high', 'Price, high'], ['drop', 'Biggest drop']].map(([k, n]) => `<button class="seg-b${R.sort === k ? ' on' : ''}" data-srsort="${k}">${n}</button>`).join('')}</div>`;
+    const any = f.cat || f.store || f.band != null || f.sale || f.stock;
+    return `<div class="srx-filters">${cats ? `<div class="srx-fg"><span class="eye">Category</span>${cats}</div>` : ''}${stores ? `<div class="srx-fg"><span class="eye">Store</span>${stores}</div>` : ''}${price ? `<div class="srx-fg"><span class="eye">Price</span>${price}</div>` : ''}<div class="srx-fg"><span class="eye">Only</span>${chip('sale', 'On sale', f.sale, F.sale)}${chip('stock', 'In stock', f.stock, F.stock)}${any ? `<button class="lnk" data-sf="clear">Clear filters</button>` : ''}</div></div>
+      <div class="srx-sort"><span class="eye">Sort</span>${sort}</div>`;
+  }
+  function srList(R) {
+    const bands = srBands(R), b = R.f.band != null ? bands[R.f.band] : null;
+    return SR.apply(srRanked(R), { ...R.f, min: b ? b[0] : null, max: b ? b[1] : null }, R.sort, srValue);
+  }
+  function srCount(R) {
+    const all = srRanked(R), list = srList(R), st = new Set(all.map(p => p.domain)).size;
+    if (!R.done && !all.length) return `Looking in ${R.total || 'many'} stores${R.answered ? `, ${R.answered} answered` : ''}`;
+    const shown = list.length !== all.length ? `${list.length} of ` : '';
+    return `${shown}${plural(all.length, 'piece')} from ${plural(st, 'store')}${R.done ? '' : ` · still looking, ${R.answered} of ${R.total} stores answered`}`;
+  }
+  function srGrid(R) {
+    const list = srList(R), all = srRanked(R);
+    if (!list.length && R.done) {
+      if (all.length) return emptyHTML({ glyph: I.search, title: 'Nothing matches these filters', text: `${plural(all.length, 'piece')} came back for "${esc(R.q)}", but none with these filters.`, acts: '<button class="btn btn-solid" data-sf="clear">Clear filters</button>' });
+      const rel = SR.related(R.q, { kindOf: (x) => window.DropTaste.kindOf({ title: x }).kind, relatedKinds: window.DropTaste.related });
+      const recent = (S.recentQ || []).filter(x => x.toLowerCase() !== R.q.toLowerCase()).slice(0, 3);
+      const sug = [...new Set([...rel, ...recent])].slice(0, 6);
+      return emptyHTML({ glyph: I.search, title: `No pieces for "${esc(R.q)}" yet`, text: `None of the ${R.total || ''} stores Drop asked has it. Try fewer or other words${sug.length ? ', or one of these' : ''}.`, acts: sug.map(x => `<button class="chip" data-sq="${esc(x)}">${I.search}${esc(x)}</button>`).join('') });
+    }
+    const cards = list.slice(0, R.shown).map(pcHTML).join('');
+    const sk = R.done ? '' : skelHTML(Math.max(4, Math.min(8, 12 - list.length)));
+    return `<div class="pgrid2 srx-grid">${cards}${sk}</div>${list.length > R.shown ? `<div class="srx-more"><button class="btn" data-srmore>Show more<em>${list.length - R.shown}</em></button></div>` : ''}`;
+  }
+  // repaints the live parts only (count, progress, filters, grid), never the whole screen
+  function paintSearch() {
+    const R = S.srch; if (!R || S.view !== 'search') return;
+    const c = $('#sr-count'), pr = $('#sr-prog'), fl = $('#sr-filters'), g = $('#sr-results'); if (!g) return;
+    c.textContent = srCount(R);
+    pr.style.transform = `scaleX(${R.done ? 1 : R.total ? Math.max(0.04, R.answered / R.total) : 0.04})`; pr.parentElement.classList.toggle('done', R.done);
+    fl.innerHTML = srRanked(R).length ? srChips(R) : '';
+    g.innerHTML = srGrid(R); hydrate(g);
+  }
   async function renderSearch() {
     const q = S.searchQ.trim();
     if (!S.searchStores) S.searchStores = defaultSearchStores();
     if (!q) { setView(emptyHTML({ glyph: I.search, title: 'Search every store at once', text: 'Type what you want in the search at the top.', acts: '<button class="btn btn-solid" data-cmd>Search</button>' }), 'search-empty'); return; }
+    const R = S.srch && S.srch.q === q ? S.srch : startSearch(q);
     const key = 'search|' + q + '|' + S.searchStores.join(',');
     const t = q.toLowerCase().replace(/[^a-z0-9 .]/g, '').trim();
     const stores = t.length > 1 ? S.stores.filter(s => s.name.toLowerCase().includes(t) || s.domain.startsWith(t)).slice(0, 8) : [];
-    const native = S.sr.get(q.toLowerCase());
+    const qt = SR.terms(q);
+    const orders = qt.length ? S.orders.filter(o => { const n = SR.norm([o.name, o.shop, o.number].join(' ')); return qt.every(w => n.includes(w)); }).slice(0, 4) : [];
     const urls = WEB() ? null : await G.searchUrls(q, S.searchStores);
+    if (S.view !== 'search' || S.searchQ.trim() !== q) return;
     const cards = urls ? [`<div class="scard web"><span class="sc-ic">${I.globe}</span><div class="sc-tx"><b>Every store on the web</b><span>${esc(urls.engine)}</span></div><button class="btn btn-solid" data-open-url="${esc(urls.web)}">Search${I.fwd}</button></div>`]
       .concat(urls.stores.map(s => `<div class="scard">${logoHTML(s.domain, s.name, 'lg')}<div class="sc-tx"><b>${esc(s.name)}</b><span>${s.own ? 'The store’s own search' : 'Web search limited to ' + esc(s.domain)}</span></div><button class="ibtn" data-unpick="${esc(s.domain)}" title="Remove from this search">${I.x}</button><button class="btn" data-open-url="${esc(s.url)}">Search${I.fwd}</button></div>`)) : [];
-    // 1.6: products first in a wide column, the stores and the rest of the web in a column on the right
-    const side = (stores.length ? `<div class="sr-box"><div class="eye">Stores</div><div class="sr-stores">${stores.map(s => `<button class="sr-st" data-store="${esc(s.domain)}">${logoHTML(s.domain, s.name, 'sm')}<span>${esc(s.name)}</span>${I.fwd}</button>`).join('')}</div></div>` : '')
-      + (urls ? `<div class="sr-box"><div class="eye">Everywhere else</div><p class="sr-note">Opens in the browser; your picks are remembered.</p><div class="pick"><label class="filt-w">${I.plus}<input id="pick-in" class="filt" placeholder="Add a store to this search" autocomplete="off" spellcheck="false"></label><div class="pick-sug" id="pick-sug"></div></div><div class="scards">${cards.join('')}</div></div>` : '');
-    setView(pageHead(`<em>Results for</em> ${esc(q.length > 40 ? q.slice(0, 39) + '...' : q)}`, 'Products you can buy right here come first.', urls ? `<button class="btn" data-open-all>${I.plus}Open all as tabs</button><button class="btn" data-compare>${I.split}Two side by side</button>` : '', 'Search')
-      + `<div class="sr${side ? '' : ' solo'}"><div class="sr-main"><div class="sec-h"><span class="eye">Shop in Drop</span><h2>${native ? plural(native.length, 'piece') : 'Looking'}</h2><span class="sp"></span><span class="sub">From stores that open right here</span></div><div class="pgrid2" id="sr-native">${native ? native.map(pcHTML).join('') : skelHTML(6)}</div>${native && !native.length ? emptyHTML({ glyph: I.search, title: 'Nothing here yet', text: 'None of the stores Drop checked has that. Try other words, or the stores on the right.' }) : ''}</div>${side ? `<aside class="sr-side">${side}</aside>` : ''}</div>`, key);
+    const head = `<header class="srx-head"><div class="eye">Search</div><h1 class="srx-q">${esc(q.length > 48 ? q.slice(0, 47) + '...' : q)}</h1>
+      <p class="srx-count" id="sr-count">${esc(srCount(R))}</p><div class="srx-prog${R.done ? ' done' : ''}"><i id="sr-prog" style="transform:scaleX(${R.done ? 1 : 0.04})"></i></div>
+      ${urls ? `<div class="srx-acts"><button class="btn" data-open-all>${I.plus}Open all as tabs</button><button class="btn" data-compare>${I.split}Two side by side</button></div>` : ''}</header>`;
+    const side = (stores.length ? `<section class="srx-row"><div class="eye">Stores</div><div class="srx-stores">${stores.map(s => `<button class="sr-st" data-store="${esc(s.domain)}">${logoHTML(s.domain, s.name, 'sm')}<span>${esc(s.name)}</span>${I.fwd}</button>`).join('')}</div></section>` : '')
+      + (orders.length ? `<section class="srx-row"><div class="eye">Your parcels</div><div class="srx-stores">${orders.map(o => `<button class="sr-st" data-odetail="${esc(o.id)}"><span class="logo-t glyph sm">${I.box}</span><span>${esc(o.name || o.number)}</span>${I.fwd}</button>`).join('')}</div></section>` : '');
+    const web = urls ? `<section class="srx-web"><div class="sec-h"><span class="eye">Everywhere else</span><h2>The stores' own search</h2><span class="sp"></span><span class="sub">Opens in the browser; your picks are remembered.</span></div><div class="pick"><label class="filt-w">${I.plus}<input id="pick-in" class="filt" placeholder="Add a store to this search" autocomplete="off" spellcheck="false"></label><div class="pick-sug" id="pick-sug"></div></div><div class="scards srx-cards">${cards.join('')}</div></section>` : '';
+    setView(head + side + `<div class="srx-bar" id="sr-filters"></div><div id="sr-results"></div>` + web, key);
     S.lastSearch = urls;
-    if (!native) {
-      const got = await G.shopSearch(q).catch(() => []);
-      S.sr.set(q.toLowerCase(), got); if (S.sr.size > 30) S.sr.delete(S.sr.keys().next().value);
-      if (S.view === 'search' && S.searchQ.trim() === q) { const y = view.scrollTop; lastKey = ''; renderSearch().then(() => { view.scrollTop = y; }); }
-    }
+    paintSearch();
   }
 
   // ---------- Saved ----------
@@ -796,6 +872,7 @@
         <div class="set"><div><b>Currency</b><span>${S.rates ? `Every price is converted at the rate of ${esc(S.rates.date)}, from ${S.rates.source === 'ecb' ? "the European Central Bank" : 'ExchangeRate-API'}. Any of ${CU.CODES.length} currencies. Stores still charge in their own currency.` : "Exchange rates have not arrived yet, so prices show in each store's own currency."}</span></div><button class="btn" data-curpick>${esc((S.settings.currency || 'auto') === 'store' ? "Store's own" : CU.nameOf(wantCur()) + ' (' + wantCur() + ')')}</button></div></div>
       <div class="set-card"><h3>Appearance</h3>
         <div class="set col"><div><b>Theme</b><span>Light, dark, or follow your ${web ? 'device' : 'computer'}.</span></div><div class="themes">${[['system', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(([k, n]) => `<button class="theme t-${k}${S.appearance === k ? ' on' : ''}" data-appear="${k}"><span class="tp"><i></i><i></i><i></i></span><b>${n}</b></button>`).join('')}</div></div>
+        <div class="set"><div><b>Interface sounds</b><span>A soft tick when you point at a button and a soft click when you press one.</span></div><div class="snd"><input type="range" id="snd-vol" min="5" max="100" step="5" value="${Math.round(S.soundVol * 100)}" aria-label="Sound volume"${S.sounds ? '' : ' disabled'}><button class="tg${S.sounds ? ' on' : ''}" data-sounds role="switch" aria-checked="${!!S.sounds}"><i></i></button></div></div>
         <div class="set"><div><b>Motion</b><span>Colour that flows into buttons, cards that lift and screens that glide, with a small spring when you press. Jelly is livelier; Off keeps everything still.</span></div><div class="seg">${[['calm', 'Calm'], ['jelly', 'Jelly'], ['off', 'Off']].map(([k, n]) => `<button class="seg-b${S.motion === k ? ' on' : ''}" data-motion="${k}">${n}</button>`).join('')}</div></div></div>
       ${web ? '' : `<div class="set-card"><h3>General</h3>
         <div class="set"><div><b>Open at login</b><span>Drop starts quietly so prices and parcels stay fresh.</span></div>${tg('loginItem', st.loginItem)}</div></div>`}
@@ -873,13 +950,11 @@
   // WHATS_NEW holds ONLY this version's changes. Rewrite it with every release.
   // version is the major.minor the screen belongs to; release is the exact version. It shows once per release, so a
   // patch shows its own changes to people who already saw the minor's.
-  const WHATS_NEW = { version: '1.7', release: '1.7.0', lead: 'Calmer, quicker, kinder.', sub: 'A quieter look in one colour, things you can undo, and Drop at your fingertips.', fine: 'Version 1.7. Every feature you had is still here.', items: [
-    ['var(--accent)', I.spark, 'A calmer look', 'One quiet colour across Drop, plain letter tiles, and every button you point at now reads clearly as it fills.'],
-    ['var(--accent)', I.trash, 'Undo', 'Removing a saved piece or an order happens at once, with an Undo button in case you did not mean it.'],
-    ['var(--accent)', I.keyboard, 'Keyboard shortcuts', 'Cmd 1 to 5 for every section, Cmd comma for Settings, and ? shows them all (Ctrl on Windows).'],
-    ['var(--accent)', I.search, 'Filter your Saved', 'Type to find a saved piece by its name, store or collection.'],
-    ['var(--accent)', I.download, 'Export and import', 'Keep your saved items, orders, stores and settings in one file, and bring them to another computer.'],
-    ['var(--accent)', I.home, 'Drop remembers its window', 'It opens where you left it, at the same size. Plus fixes: currency names on every system, and steadier screens.'],
+  const WHATS_NEW = { version: '1.7', release: '1.7.1', lead: 'Search that finds things.', sub: 'Real products from many stores at once, a slower flow you can watch, and soft sounds.', fine: 'Version 1.7.1. Every feature you had is still here.', items: [
+    ['var(--accent)', I.search, 'Search finds real products', 'Search finds real products from many stores at once, with filters and sorting. Results arrive as each store answers.'],
+    ['var(--accent)', I.spark, 'A flow you can see', 'The colour that fills a button as you point at it now flows in slowly enough to watch, and every label stays readable the whole way.'],
+    ['var(--accent)', I.bell, 'Interface sounds', 'Soft sounds when you point at and click buttons (Settings, Interface sounds to turn them off).'],
+    ['var(--accent)', I.check, 'Tidier buttons', 'A button\'s fill now always stays inside the button, and the Undo button in a toast reads clearly when you point at it.'],
   ] };
   function intro(kind = 'welcome') {
     const el = $('#intro');
@@ -1007,6 +1082,11 @@
     if (d.oopen) { closeSheet(); await G.openOrder(d.oopen); if (!WEB()) go('shop'); return; }
     if ('orefresh' in d) { t.disabled = true; t.classList.add('spinning'); await G.refreshOrder(d.orefresh || null).catch(() => {}); t.classList.remove('spinning'); t.disabled = false; toast(d.orefresh ? 'Checked with the carrier' : 'Every parcel checked'); return; }
     if (d.odetail) { openOrderSheet(d.odetail); return; }
+    // 1.7.1 search: filters, sort, more, and a related search
+    if (d.sf && S.srch) { const R = S.srch, [k, v] = d.sf.split(/:(.*)/); if (k === 'clear') R.f = {}; else if (k === 'sale' || k === 'stock') R.f[k] = !R.f[k]; else if (k === 'price') R.f.band = R.f.band === +v ? null : +v; else R.f[k] = R.f[k] === v ? '' : v; R.shown = 48; paintSearch(); return; }
+    if (d.srsort && S.srch) { S.srch.sort = d.srsort; paintSearch(); return; }
+    if ('srmore' in d && S.srch) { S.srch.shown += 48; paintSearch(); return; }
+    if (d.sq) { runQuery(d.sq); return; }
     if (d.oarch) { const o = S.orders.find(x => x.id === d.oarch); if (o) { await G.updateOrder(o.id, { archived: !o.archived }); toast(o.archived ? 'Moved back to On the way' : 'Archived'); closeSheet(); } return; }
     if (d.odelivered) { await G.updateOrder(d.odelivered, { delivered: true }); closeSheet(); toast('Marked as delivered'); return; }
     if (d.oremove) { await removeOrderUndo(d.oremove); return; }
@@ -1024,6 +1104,7 @@
     if (d.appear) { applyAppearance(d.appear); render(); return; }
     if (d.accent) { applyAccent(d.accent); render(); return; }
     if (d.motion) { setMotion(d.motion); render(); return; }
+    if ('sounds' in d) { S.sounds = !S.sounds; store.set('drop-sounds', S.sounds); render(); if (S.sounds && window.UISounds) UISounds.toggle(true); return; }
     if ('checkNow' in d) { G.checkNow(); toast('Checking prices and parcels', 'info'); return; }
     if (d.clear) {
       const what = { taste: 'what Drop learned about your taste', saved: 'every saved item', orders: 'every order', recent: 'recently viewed', site: 'every store sign-in and cart', all: 'everything in Drop' }[d.clear];
@@ -1038,12 +1119,14 @@
   });
   document.addEventListener('change', async (e) => {
     const t = e.target;
+    if (t.id === 'snd-vol') { if (window.UISounds) UISounds.play('click'); return; }
     if (t.id === 'store-cc') { S.storeShown = STORE_PAGE; S.storeCountry = t.value; store.set('drop-country', t.value); render(); return; }
     if (t.dataset.col) { let v = t.value; if (v === '__new') { v = await newCollection(); if (!v) { render(); return; } } await G.updateSaved(t.dataset.col, { collection: v }); toast(v ? `Moved to ${v}` : 'Removed from the collection'); }
   });
   let storeQT = null;
   document.addEventListener('input', (e) => {
     const t = e.target;
+    if (t.id === 'snd-vol') { S.soundVol = Math.max(0.05, Math.min(1, +t.value / 100)); store.set('drop-sound-vol', S.soundVol); return; }
     if (t.id === 'store-q') { clearTimeout(storeQT); storeQT = setTimeout(() => { S.storeQ = t.value; S.storeShown = STORE_PAGE; render(); }, 120); return; }
     if (t.id === 'track-in') { S.trackVal = t.value; detectInto(t, $('#track-det')); return; }
     if (t.id === 'pick-in') {
@@ -1080,7 +1163,20 @@
   // ---------- the top search: products everywhere, a store address, or a tracking number ----------
   // 1.6: it opens as a command panel over the screen (Cmd K, or the search in the masthead)
   const qEl = $('#q'), cmd = $('#cmd');
+  // 1.7.1: as you type, the panel suggests: search for what you typed, your recent searches that match, kinds of
+  // things (from what Drop knows: "lamp" offers lamps, candles, rugs) and stores by name
+  function cmdSuggest(v) {
+    const n = SR.norm(v); if (!n) return '';
+    const recent = (S.recentQ || []).filter(x => SR.norm(x).includes(n) && SR.norm(x) !== n).slice(0, 3);
+    const kinds = Object.keys(window.DropTaste.KINDS || {}).filter(k => k.startsWith(n) || (n.length > 2 && k.includes(n))).slice(0, 4);
+    const fam = kinds[0] ? window.DropTaste.related(kinds[0]).slice(0, 3) : [];
+    const stores = n.length > 1 ? S.stores.filter(s => s.shopify && SR.norm(s.name).startsWith(n)).slice(0, 4) : [];
+    const o = (q, ic = I.search, sub = '') => `<button class="cmd-o" data-cmdq="${esc(q)}">${ic}<span>${esc(q)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}</button>`;
+    return `<div class="cmd-sec"><div class="eye">Search</div>${o(v.trim(), I.search, 'Every store at once')}${recent.map(q => o(q, I.reload, 'Recent')).join('')}${[...new Set([...kinds, ...fam])].filter(k => SR.norm(k) !== n).slice(0, 5).map(k => o(k)).join('')}</div>
+      ${stores.length ? `<div class="cmd-sec"><div class="eye">Stores</div><div class="cmd-cats">${stores.map(s => `<button class="chip" data-store="${esc(s.domain)}">${logoHTML(s.domain, s.name, 'xs')}${esc(s.name)}</button>`).join('')}</div></div>` : ''}`;
+  }
   function cmdBody() {
+    const typed = qEl.value.trim(); if (typed) return cmdSuggest(typed);
     const follows = S.favs.map(storeOf).filter(Boolean).slice(0, 6);
     const recent = (S.recentQ || []).slice(0, 4);
     return `${recent.length ? `<div class="cmd-sec"><div class="eye">Recent searches</div>${recent.map(q => `<button class="cmd-o" data-cmdq="${esc(q)}">${I.search}<span>${esc(q)}</span></button>`).join('')}</div>` : ''}
@@ -1108,11 +1204,15 @@
     const f = await G.parse(v).catch(() => null);
     if (f) { qEl.value = ''; trackInput(v); return; }
     if (/^(https?:\/\/)?[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}(\/\S*)?$/i.test(v)) { qEl.value = ''; const s = S.stores.find(x => x.domain === v.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '')); if (s && s.shopify) openNativeStore(s.domain); else openURL(v); return; }
-    S.recentQ = [v, ...(S.recentQ || []).filter(x => x.toLowerCase() !== v.toLowerCase())].slice(0, 6); store.set('drop-recent-q', S.recentQ);
-    S.searchQ = v; S.searchStores = S.searchStores || defaultSearchStores(); if (S.view !== 'search') push('search'); render(); qEl.blur();
+    runQuery(v); qEl.blur();
   });
+  function runQuery(v) {
+    S.recentQ = [v, ...(S.recentQ || []).filter(x => x.toLowerCase() !== v.toLowerCase())].slice(0, 6); store.set('drop-recent-q', S.recentQ);
+    if (S.srch && S.srch.q !== v) S.srch = null;
+    S.searchQ = v; S.searchStores = S.searchStores || defaultSearchStores(); if (S.view !== 'search') push('search'); lastKey = ''; render();
+  }
   $('#clear').addEventListener('click', (e) => { e.preventDefault(); qEl.value = ''; $('#clear').hidden = true; qEl.focus(); });
-  qEl.addEventListener('input', () => { $('#clear').hidden = !qEl.value; });
+  qEl.addEventListener('input', () => { $('#clear').hidden = !qEl.value; if (!cmd.hidden) { const b = $('#cmd-body'); b.innerHTML = cmdBody(); hydrate(b); } });
   // 1.7: Cmd 1 to 5 jump between sections, Cmd , opens Settings, Cmd / (or ? on its own) shows every shortcut
   const SECTIONS = ['home', 'stores', 'saved', 'orders', 'settings'];
   function keys(k) {

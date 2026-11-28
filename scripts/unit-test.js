@@ -474,7 +474,50 @@ async function asyncTests() {
   ok(ls.length === 1 && /Breezer/.test(ls[0].title), 'client: search without suggest.json matches words in the products');
 }
 
-asyncTests().catch(e => { fail++; console.log('FAIL [shopify client] threw ' + e.stack); }).then(() => ratesTests()).catch(e => { fail++; console.log('FAIL [rates] threw ' + e.stack); }).then(() => {
+// 1.7.1: search (src/search.js): normalising, ranking, dedupe, the store pool, filters and the fan out
+T('search', () => {
+  const SR = require('../src/search');
+  const TA = require('../src/taste');
+  eq(SR.norm('Café  Crème & Co.'), 'cafe creme and co', 'norm: accents, case, symbols');
+  eq(SR.terms('Running Shoes for the beach'), ['running', 'shoe', 'beach'], 'terms: plurals stemmed, small words left out');
+  eq(['lamps', 'boxes', 'berries', 'glass', 'dress'].map(SR.stem), ['lamp', 'box', 'berry', 'glass', 'dress'], 'stem: plurals, not words ending in ss');
+  const P = (title, o = {}) => ({ key: o.key || 'a.com/' + title.toLowerCase().replace(/\W+/g, '-'), domain: o.domain || 'a.com', store: o.store || 'A', title, type: o.type || '', tags: o.tags || [], price: 'price' in o ? o.price : 50, image: 'image' in o ? o.image : 'x.jpg', available: o.available !== false, compare: o.compare || null, cat: o.cat || 'home', currency: 'USD' });
+  const items = [P('Desk with a lamp shade holder'), P('Brass Table Lamp'), P('Table Lamp, Brass'), P('Lamp Oil'), P('Linen Shirt'), P('Table Lamp No Picture', { image: '' }), P('Table Lamp Free', { price: 0 })];
+  const r = SR.rank(items, 'table lamps');
+  eq(r[0].title, 'Brass Table Lamp', 'rank: every word, in order, ending on the thing asked for, first');
+  ok(!r.some(p => p.title === 'Linen Shirt'), 'rank: a product without the words is left out');
+  ok(r.findIndex(p => /No Picture/.test(p.title)) > r.findIndex(p => p.title === 'Table Lamp, Brass'), 'rank: no picture ranks lower');
+  ok(r.findIndex(p => /Free/.test(p.title)) > r.findIndex(p => p.title === 'Table Lamp, Brass'), 'rank: no price ranks lower');
+  ok(SR.rank([P('Crème Brûlée Candle')], 'creme brulee candles').length === 1, 'rank: accents and plurals do not matter');
+  ok(SR.rank([P('Wool Runner', { type: 'Shoes' })], 'wool shoes').length === 1, 'rank: the product type counts');
+  ok(SR.rank([P('Everyday Tote', { tags: ['canvas'] })], 'canvas tote').length === 1, 'rank: tags count');
+  const d = SR.dedupe([P('Arc Lamp', { key: 'a.com/arc' }), P('Arc Lamp', { key: 'a.com/arc' }), P('Arc Lamp', { key: 'a.com/arc-2' }), P('Arc Lamp', { key: 'b.com/arc', domain: 'b.com', store: 'B' })]);
+  eq(d.map(p => p.key), ['a.com/arc', 'b.com/arc'], 'dedupe: the same handle, or the same title, store and price, shows once; other stores stay');
+  const stores = [{ domain: 'f.com', cat: 'home', shopify: true }, ...Array.from({ length: 30 }, (_, i) => ({ domain: 'shoe' + i + '.com', cat: 'shoes', shopify: true })), ...Array.from({ length: 30 }, (_, i) => ({ domain: 'home' + i + '.com', cat: 'home', shopify: true })), { domain: 'nosh.com', cat: 'shoes' }];
+  const pool = SR.pickStores(stores, 'running shoes', { favs: ['f.com'], kindOf: (x) => TA.kindOf({ title: x }).kind, related: TA.related, n: 20 });
+  ok(pool.length === 20 && pool[0] === 'f.com', `pool: capped, followed stores first (${pool.length})`);
+  ok(pool.filter(x => x.startsWith('shoe')).length >= 11 && !pool.includes('nosh.com'), 'pool: mostly stores in the query\'s category, Shopify only');
+  ok(pool.some(x => x.startsWith('home')), 'pool: a spread of other stores too');
+  const f = [P('A', { price: 30, compare: 60 }), P('B', { price: 10 }), P('C', { price: 20, available: false, compare: 25 })];
+  eq(SR.apply(f, {}, 'low').map(p => p.title), ['B', 'C', 'A'], 'sort: price, low');
+  eq(SR.apply(f, {}, 'high').map(p => p.title), ['A', 'C', 'B'], 'sort: price, high');
+  eq(SR.apply(f, {}, 'drop').map(p => p.title), ['A', 'C', 'B'], 'sort: biggest drop');
+  eq(SR.apply(f, { sale: true, stock: true }).map(p => p.title), ['A'], 'filter: on sale and in stock');
+  eq(SR.apply(f, { min: 15, max: 25 }).map(p => p.title), ['C'], 'filter: a price band');
+  eq(SR.priceBands([5, 10, 20, 30, 45, 60, 90, 120, 200]).length, 3, 'price bands from what came back');
+  ok(SR.related('blue running shoes', { kindOf: (x) => TA.kindOf({ title: x }).kind, relatedKinds: TA.related }).includes('sneakers'), 'related searches for an empty result');
+});
+async function searchFanOut() {
+  const SR = require('../src/search');
+  const order = []; let live = 0, peak = 0;
+  const run = SR.fanOut({ q: 'x', domains: ['a', 'b', 'c', 'd', 'e', 'f'], conc: 2, ask: async (d) => { live++; peak = Math.max(peak, live); await new Promise(r => setTimeout(r, d === 'a' ? 30 : 5)); live--; if (d === 'c') throw new Error('down'); return [{ key: d }]; }, onStore: (items, info) => order.push([info.domain, info.answered, info.total]) });
+  const all = await run.done;
+  ok(peak === 2, `fan out: at most conc stores at once (${peak})`);
+  ok(order[0][0] !== 'a' && order.length === 6 && order[5][1] === 6, 'fan out: answers stream in as each store answers, not in order');
+  ok(all.length === 5, 'fan out: a store that fails is skipped');
+}
+
+asyncTests().then(() => searchFanOut()).catch(e => { fail++; console.log('FAIL [shopify client] threw ' + e.stack); }).then(() => ratesTests()).catch(e => { fail++; console.log('FAIL [rates] threw ' + e.stack); }).then(() => {
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 });
