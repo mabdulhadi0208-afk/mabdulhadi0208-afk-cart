@@ -5,7 +5,8 @@
    opens natively (src/shopify.js does the reading), and only stores without a native page open in the built-in
    browser. Speed rules: screens are built once and then patched (hearts, the feed and the store grid only append),
    pictures load lazily from the stores' image CDN at the size they are shown, logos are bundled files, nothing loops
-   and the only motion is short fades and jelly.js press springs (calm by default). */
+   (spinners aside). 1.6: flow hovers, lifts, glides and staggered first batches, transform and opacity only, next to the
+   jelly.js press springs (calm by default). */
 (() => {
   const G = window.drop;
   const SH = window.DropShopify;
@@ -79,7 +80,37 @@
   // ---------- motion: Lumen's Jelly, only the press springs, calm by default ----------
   function setMotion(m) { S.motion = ['jelly', 'calm', 'off'].includes(m) ? m : 'calm'; store.set('drop-motion2', S.motion); document.body.dataset.motion = S.motion; if (window.Jelly) Jelly.setMode(S.motion); }
   setMotion(store.get('drop-motion2', 'calm'));
-  if (window.Jelly) Jelly.init({ press: '.btn, .chip, .ibtn, .nav-btn, .pc-save, .seg-b, .ov, .fr, .qs, .pchip, .tg, .sw' });
+  if (window.Jelly) Jelly.init({ press: '.btn, .chip, .ibtn, .nav-btn, .pc-save, .seg-b, .ov, .fr, .qs, .pchip, .tg, .sw, .q-trig, .cat, .stc, .cmd-o' });
+
+  // ---------- 1.6 motion: the flow hover follows the pointer in and out; first batches rise in a stagger ----------
+  const reduceMQ = matchMedia('(prefers-reduced-motion: reduce)');
+  const still = () => S.motion === 'off' || reduceMQ.matches;
+  const outMs = (ms) => (still() ? 0 : ms);
+  const FLOW = '.btn, .chip, .seg-b, .nav-btn, .ibtn, .pchip, .q-trig, .backb, .tab, .cmd-o, .cur-o, .set-nav button, .sr-st, .ov, .pc-save, .pp-nav, .num, .qty button';
+  const flowAt = (e) => {
+    const t = e.target && e.target.closest ? e.target.closest(FLOW) : null;
+    if (!t || (e.relatedTarget && t.contains(e.relatedTarget))) return;
+    const r = t.getBoundingClientRect();
+    t.style.setProperty('--fx', Math.round(e.clientX - r.left) + 'px'); t.style.setProperty('--fy', Math.round(e.clientY - r.top) + 'px');
+  };
+  document.addEventListener('pointerover', flowAt, { passive: true });
+  document.addEventListener('pointerout', flowAt, { passive: true });
+  let scrollT = null;
+  view.addEventListener('scroll', () => { if (!scrollT) view.classList.add('scrolling'); clearTimeout(scrollT); scrollT = setTimeout(() => { scrollT = null; view.classList.remove('scrolling'); }, 160); }, { passive: true });
+  const REVEAL = '.pc, .stile, .stc, .feat, .pcard, .ocard, .arr, .mini, .scard, .set-card, .sr-box, .qs';
+  // only the first batch, and only what is on screen: one observer per call, gone after its first answer
+  function reveal(root, sel = REVEAL) {
+    if (still() || !root || !('IntersectionObserver' in window)) return;
+    const els = $$(sel, root).filter(e => !e.classList.contains('rv')).slice(0, 18);
+    if (!els.length) return;
+    for (const e of els) e.classList.add('rv');
+    const io = new IntersectionObserver((es) => {
+      let i = 0;
+      for (const e of es) { const t = e.target; if (e.isIntersecting) { t.style.setProperty('--i', i++); t.classList.add('in'); } else t.classList.remove('rv'); }
+      io.disconnect();
+    }, { root: view });
+    for (const e of els) io.observe(e);
+  }
 
   // ---------- money, dates ----------
   // 1.5: every price in the currency the person picked (src/currency.js). Converted prices carry a quiet marker and the
@@ -131,7 +162,7 @@
   function emptyHTML({ glyph, title, text, acts = '' }) {
     return `<div class="empty"><div class="e-orb">${glyph}</div><div class="e-title">${title}</div><div class="e-tx">${text}</div>${acts ? `<div class="e-acts">${acts}</div>` : ''}</div>`;
   }
-  const pageHead = (title, sub = '', acts = '') => `<div class="page-h"><div><h1>${title}</h1>${sub ? `<p>${sub}</p>` : ''}</div>${acts ? `<div class="acts">${acts}</div>` : ''}</div>`;
+  const pageHead = (title, sub = '', acts = '', eye = '') => `<div class="page-h"><div>${eye ? `<div class="eye">${eye}</div>` : ''}<h1>${title}</h1>${sub ? `<p>${sub}</p>` : ''}</div>${acts ? `<div class="acts">${acts}</div>` : ''}</div>`;
   let lastKey = '';
   function setView(html, key) {
     const fresh = key !== lastKey; lastKey = key;
@@ -139,7 +170,7 @@
     const ae = document.activeElement, focusId = ae && ae.id && view.contains(ae) ? ae.id : '', caret = focusId && 'selectionStart' in ae ? ae.selectionStart : -1;
     view.innerHTML = `<div class="view-in${fresh ? ' fresh' : ''}">${html}</div>`;
     view.scrollTop = keep;
-    hydrate(view); drawTimelines(view);
+    hydrate(view); drawTimelines(view); if (fresh) reveal(view);
     if (focusId) { const f = document.getElementById(focusId); if (f) { f.focus(); if (caret >= 0) try { f.setSelectionRange(caret, caret); } catch {} } }
   }
   const VIEWS = ['home', 'stores', 'store', 'product', 'shop', 'search', 'saved', 'orders', 'settings'];
@@ -196,25 +227,52 @@
 
   // ---------- Discover: the feed ----------
   const FEED_CATS = [['', 'For you'], ['fashion', 'Fashion'], ['beauty', 'Beauty'], ['home', 'Home'], ['shoes', 'Shoes'], ['sport', 'Sport'], ['tech', 'Tech'], ['indie', 'Independent'], ['dept', 'Department stores'], ['jewelry', 'Jewelry'], ['grocery', 'Food and drink'], ['kids', 'Kids']];
+  // 1.6: Discover is laid out like a magazine. An editorial hero (the feed's lead product), "the desk" (parcels arriving
+  // and saved prices that fell, side by side), a shelf of stores, the section index, then the feed as a mosaic of large
+  // and small tiles (CSS only: some tiles span two columns and two rows, so the feed still only appends).
   function homeTopHTML() {
     const arriving = S.orders.filter(o => !o.archived && o.status !== 'delivered');
     const drops = S.saved.filter(s => { const t = trend(s); return t && t.down; });
     const follows = S.favs.map(storeOf).filter(Boolean);
     let h = '';
-    if (arriving.length) h += `<div class="sec-h"><h2>Arriving</h2><span class="sub">${plural(arriving.length, 'parcel')} on the way</span><span class="sp"></span><button class="btn btn-ghost small" data-go="orders">All orders</button></div><div class="strip">${arriving.slice(0, 3).map(o => { const [k, v] = etaLine(o); const host = o.host || hostOf(o.url); return `<button class="arr" data-odetail="${esc(o.id)}">${host ? logoHTML(host, o.shop, 'lg') : `<span class="logo-t glyph lg">${I.box}</span>`}<span class="a-tx"><b>${esc(o.name)}</b><span>${esc(k)}: ${esc(v)}</span></span><span class="pill ${o.status === 'out' ? 'hot' : 'go'}">${esc(o.statusText || '')}</span></button>`; }).join('')}</div>`;
-    if (drops.length) h += `<div class="sec-h"><h2>Price drops</h2><span class="sub">Cheaper than when you saved them</span><span class="sp"></span><button class="btn btn-ghost small" data-go="saved">All saved</button></div><div class="minis">${drops.slice(0, 4).map(miniSaved).join('')}</div>`;
-    h += `<div class="sec-h"><h2>${follows.length ? 'Your stores' : 'Stores to follow'}</h2><span class="sp"></span><button class="btn btn-ghost small" data-go="stores">All stores</button></div><div class="follow-row">${(follows.length ? follows : S.stores.filter(s => s.shopify).slice(0, 14)).slice(0, 18).map(s => `<button class="fr" data-store="${esc(s.domain)}" title="${esc(s.name)}">${logoHTML(s.domain, s.name, 'round')}<span>${esc(s.name)}</span></button>`).join('')}<button class="fr add" data-go="stores"><span class="logo-t round">${I.plus}</span><span>Find more</span></button></div>`;
+    if (arriving.length || drops.length) {
+      h += `<section class="desk${arriving.length && drops.length ? ' two' : ''}">`;
+      if (arriving.length) h += `<div class="desk-col"><div class="desk-h"><span class="eye">Arriving</span><h2>${plural(arriving.length, 'parcel')} on the way</h2><span class="sp"></span><button class="lnk" data-go="orders">All orders</button></div><div class="desk-list">${arriving.slice(0, 3).map(o => { const [k, v] = etaLine(o); const host = o.host || hostOf(o.url); return `<button class="arr" data-odetail="${esc(o.id)}">${host ? logoHTML(host, o.shop, 'lg') : `<span class="logo-t glyph lg">${I.box}</span>`}<span class="a-tx"><b>${esc(o.name)}</b><span>${esc(o.shop || 'Parcel')}${o.carrierName && o.carrierName !== o.shop ? ' · ' + esc(o.carrierName) : ''}</span><i class="a-bar"><i style="transform:scaleX(${((o.step || 0) + 1) / 4})"></i></i></span><span class="a-eta"><small>${esc(k)}</small><b${v.length > 14 ? ' class="long"' : ''}>${esc(v)}</b></span></button>`; }).join('')}</div></div>`;
+      if (drops.length) h += `<div class="desk-col"><div class="desk-h"><span class="eye">Price drops</span><h2>${drops.length === 1 ? 'One piece is' : drops.length + ' pieces are'} cheaper</h2><span class="sp"></span><button class="lnk" data-go="saved">All saved</button></div><div class="desk-list">${drops.slice(0, 3).map(miniSaved).join('')}</div></div>`;
+      h += '</section>';
+    }
+    const list = (follows.length ? follows : S.stores.filter(s => s.shopify).slice(0, 14)).slice(0, 14);
+    h += `<section class="shelf-sec"><div class="sec-h"><span class="eye">${follows.length ? 'Following' : 'The houses'}</span><h2>${follows.length ? 'Your stores' : 'Stores to follow'}</h2><span class="sp"></span><button class="lnk" data-go="stores">The directory</button></div><div class="stc-row">${list.map(s => `<button class="stc" data-store="${esc(s.domain)}" title="${esc(s.name)}">${logoHTML(s.domain, s.name, 'xl')}<b>${esc(s.name)}</b><span>${esc(catName(s.cat))}</span></button>`).join('')}<button class="stc add" data-go="stores"><span class="logo-t xl glyph">${I.plus}</span><b>Find more</b><span>${S.stores.length.toLocaleString()} stores</span></button></div></section>`;
     return h;
   }
-  function miniSaved(it) { const tr = trend(it); return `<div class="mini" data-sopen-saved="${esc(it.id)}">${productImg(it.image, it.name, it.host || hostOf(it.url), it.store)}<div class="m-tx"><div class="m-store">${esc(it.store || hostOf(it.url))}</div><div class="m-name">${esc(it.name)}</div><div class="m-price">${money(it.price, it.currency)}${tr && tr.down ? ` <span class="pill ok">${tr.pct}% less</span>` : ''}</div></div></div>`; }
+  function miniSaved(it) { const tr = trend(it); return `<div class="mini" data-sopen-saved="${esc(it.id)}">${productImg(it.image, it.name, it.host || hostOf(it.url), it.store)}<div class="m-tx"><div class="m-store">${esc(it.store || hostOf(it.url))}</div><div class="m-name">${esc(it.name)}</div><div class="m-price">${money(it.price, it.currency)}${tr && tr.down ? ` <s>${money(tr.ref, it.currency)}</s>` : ''}</div></div>${tr && tr.down ? `<span class="m-pct">${tr.pct}%<small>less</small></span>` : ''}</div>`; }
+  // the hero: the feed's lead product, shown large; the feed below leaves it out
+  const heroPick = (items) => items.slice(0, 12).find(p => p.image && p.available) || items.find(p => p.image) || null;
+  function heroHTML() {
+    const F = S.feed, p = F.heroKey && S.pmap.get(F.heroKey);
+    const nSh = S.stores.filter(s => s.shopify).length;
+    const hi = new Date().getHours(), hello = hi < 5 ? 'Up late?' : hi < 12 ? 'Good morning.' : hi < 18 ? 'Good afternoon.' : 'Good evening.';
+    const date = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+    const cat = (FEED_CATS.find(c => c[0] === F.cat) || FEED_CATS[0])[1];
+    const off = p ? offPct(p) : 0, on = p && S.savedKeys.has(p.key);
+    return `<div class="hero-tx"><div class="eye">The Edit<span class="dot"></span>${esc(date)}</div>
+        <h1>${esc(hello)}<em>${F.cat ? esc(cat) + ', hand-picked.' : 'Fresh from ' + nSh.toLocaleString() + ' stores.'}</em></h1>
+        <p class="hero-lead">Real products you can buy right here, and ${(S.stores.length - nSh).toLocaleString()} more stores one click away. Save anything and Drop watches its price.</p>
+        ${p ? `<div class="hero-pick"><span class="eye">Featured${off >= 5 ? ` <i class="hot">${off}% off</i>` : ''}</span><button class="hero-store" data-sopen="${esc(p.domain)}">${logoHTML(p.host, p.store, 'sm')}<span>${esc(p.store)}</span></button><b class="hero-t">${esc(p.title)}</b><div class="hero-pr">${money(p.price, p.currency)}${p.compare ? `<s>${money(p.compare, p.currency)}</s>` : ''}</div>
+          <div class="hero-acts"><button class="btn btn-solid big" data-pp="${esc(p.key)}">View the piece${I.fwd}</button><button class="btn big saveb${on ? ' on' : ''}" data-psave="${esc(p.key)}">${I.heart}<span>${on ? 'Saved' : 'Save'}</span></button></div></div>` : '<div class="hero-pick sk"><i></i><i></i><i></i></div>'}</div>
+      <button class="hero-img" ${p ? `data-pp="${esc(p.key)}" title="${esc(p.title)}"` : 'disabled'}>${p ? `<img src="${esc(SH.img(p.image, 1200))}" alt="" decoding="async" data-drop-img>` : ''}<span class="hero-no">No. 01</span></button>`;
+  }
+  function paintHero() { const el = $('#hero'); if (el) { el.innerHTML = heroHTML(); hydrate(el); } }
+  function setHero(F) { const h = heroPick(F.items); F.heroKey = h ? h.key : ''; if (h) S.pmap.set(h.key, h); }
+  const feedHTML = (items) => items.filter(p => p.key !== S.feed.heroKey).map(pcHTML).join('');
   function renderHome() {
-    const F = S.feed, nSh = S.stores.filter(s => s.shopify).length;
-    const hi = new Date().getHours(), hello = hi < 5 ? 'Up late?' : hi < 12 ? 'Good morning' : hi < 18 ? 'Good afternoon' : 'Good evening';
-    setView(pageHead('Discover', `${hello}. Real products from ${nSh.toLocaleString()} stores you can buy from right here, and ${(S.stores.length - nSh).toLocaleString()} more one click away.`)
+    const F = S.feed;
+    if (F.items.length && !F.heroKey) setHero(F);
+    setView(`<section class="hero" id="hero">${heroHTML()}</section>`
       + `<div class="home-top" id="home-top">${homeTopHTML()}</div>`
-      + `<div class="sec-h"><h2>Picked for you</h2><span class="sub">${S.favs.length ? 'Stores you follow come first' : 'Follow stores to see more of them'}</span></div>`
-      + `<div class="chips row" id="feed-cats">${FEED_CATS.map(([id, n]) => `<button class="chip${F.cat === id ? ' on' : ''}" data-fcat="${id}">${esc(n)}</button>`).join('')}</div><div style="height:14px"></div>`
-      + `<div class="pgrid2" id="feed">${F.items.map(pcHTML).join('')}${!F.items.length && !F.done ? skelHTML(12) : ''}</div><div class="feed-more" id="feed-more"></div>`, 'home');
+      + `<div class="sec-h feed-h"><span class="eye">The feed</span><h2>Picked for you</h2><span class="sp"></span><span class="sub">${S.favs.length ? 'Stores you follow come first' : 'Follow stores to see more of them'}</span></div>`
+      + `<nav class="cats" id="feed-cats">${FEED_CATS.map(([id, n]) => `<button class="cat${F.cat === id ? ' on' : ''}" data-fcat="${id}">${esc(n)}</button>`).join('')}</nav>`
+      + `<div class="mosaic" id="feed">${feedHTML(F.items)}${!F.items.length && !F.done ? skelHTML(12) : ''}</div><div class="feed-more" id="feed-more"></div>`, 'home');
     paintMore();
     if (!F.items.length && !F.done) { if (!fromCache()) loadFeed(); }
     watchMore();
@@ -227,8 +285,8 @@
     const F = S.feed; if (S.info.selftest) return false;
     const c = store.get(feedKey(F.cat, S.info.ns), null);
     if (!c || !Array.isArray(c.items) || !c.items.length || Date.now() - c.t > 3 * 864e5) return false;
-    F.items = c.items; F.cursor = 0; F.stale = true;
-    const g = $('#feed'); if (g) { g.innerHTML = F.items.map(pcHTML).join(''); hydrate(g); }
+    F.items = c.items; F.cursor = 0; F.stale = true; setHero(F); paintHero();
+    const g = $('#feed'); if (g) { g.innerHTML = feedHTML(F.items); hydrate(g); }
     revalidate(F);
     return true;
   }
@@ -239,7 +297,7 @@
       keepFeed(F.cat, r);
       const g = S.view === 'home' && $('#feed');
       const atTop = !g || view.scrollTop < 200;
-      if (atTop) { F.items = r.items; if (g) { g.innerHTML = F.items.map(pcHTML).join(''); hydrate(g); } }
+      if (atTop) { F.items = r.items; setHero(F); if (g) { paintHero(); g.innerHTML = feedHTML(F.items); hydrate(g); } }
       else { const seen = new Set(F.items.map(p => p.key)); F.items.push(...r.items.filter(p => !seen.has(p.key))); }
       F.stale = false; F.cursor = r.cursor; F.done = r.done;
     } catch { F.stale = false; }
@@ -269,8 +327,9 @@
       const seen = new Set(F.items.map(p => p.key)), add = r.items.filter(p => !seen.has(p.key));
       if (!F.cursor) keepFeed(cat, r);
       F.items.push(...add); F.cursor = r.cursor; F.done = r.done;
+      const first = !F.heroKey && F.items.length; if (first) setHero(F);
       const g = S.view === 'home' && $('#feed');
-      if (g) { $$('.pc.skel', g).forEach(x => x.remove()); g.insertAdjacentHTML('beforeend', add.map(pcHTML).join('')); hydrate(g); }
+      if (g) { if (first) paintHero(); $$('.pc.skel', g).forEach(x => x.remove()); g.insertAdjacentHTML('beforeend', feedHTML(add)); hydrate(g); if (first) reveal(g, '.pc'); }
     } catch (e) { F.err = true; }
     finally {
       if (cat === S.feed.cat) { F.loading = false; if (S.view === 'home') { if (F.done && !F.items.length) { const g = $('#feed'); if (g) g.innerHTML = ''; } paintMore(); if (!F.done && !F.err && nearEnd()) setTimeout(loadFeed, 0); } }
@@ -280,7 +339,7 @@
     if (S.feed.cat === cat) return;
     S.feed = { cat, items: [], cursor: 0, done: false, loading: false, err: false };
     for (const b of $$('[data-fcat]')) b.classList.toggle('on', b.dataset.fcat === cat);
-    const g = $('#feed'); if (g) g.innerHTML = skelHTML(12);
+    paintHero(); const g = $('#feed'); if (g) g.innerHTML = skelHTML(12);
     if (!fromCache()) loadFeed();
   }
 
@@ -298,11 +357,18 @@
     const fav = S.favs.includes(s.domain);
     const where = s.countries.includes('WW') ? 'Ships worldwide' : s.countries.slice(0, 3).map(c => S.countries[c] || c).join(', ');
     const list = T.results || T.items;
-    setView(`<button class="backb" data-back>${I.back}Back</button>
-      <div class="st-head">${logoHTML(s.domain, s.name, 'xl')}<div><h1>${esc(s.name)}</h1><p>${esc(s.domain)} · ${esc(catName(s.cat))}${where ? ' · ' + esc(where) : ''}</p></div>
-        <div class="acts"><button class="btn${fav ? '' : ' btn-dark'}" data-fav="${esc(s.domain)}" data-follow>${fav ? I.check + 'Following' : I.plus + 'Follow'}</button><button class="btn" data-visit="${esc(s.domain)}">${I.ext}${WEB() ? 'Visit site' : 'Visit site in Drop'}</button></div></div>
-      <form class="st-search" id="st-search"><label class="filt-w">${I.search}<input id="st-q" class="filt" placeholder="Search ${esc(s.name)}" value="${esc(T.q)}" autocomplete="off" spellcheck="false"></label>${T.results ? '<button type="button" class="btn btn-ghost" data-st-clear>Clear</button>' : ''}</form>
-      ${!T.native ? emptyHTML({ glyph: I.stores, title: `${esc(s.name)} does not share its products`, text: `Drop can show products right here only for stores that publish them. Open ${esc(s.name)} to shop there${WEB() ? '' : '; Drop still reads prices and orders on its pages'}.`, acts: `<button class="btn btn-solid big" data-visit="${esc(s.domain)}">${I.ext}Open ${esc(s.name)}</button>` }) : ''}
+    const pics = T.items.filter(p => p.image).slice(0, 3);
+    // 1.6: a banner like a fashion house's landing page: the logo large, the name in the display face, and three of its
+    // products as a collage; then a toolbar (search the store, how many pieces) above the grid
+    setView(`<nav class="crumbs"><button class="backb" data-back>${I.back}Back</button><span>/</span><button class="lnk" data-go="stores">Stores</button><span>/</span><em>${esc(s.name)}</em></nav>
+      <section class="st-head${pics.length || !T.native ? ' has-col' : ''}" style="--h:${hue(s.domain)}">
+        <div class="st-id">${logoHTML(s.domain, s.name, 'xxl')}
+          <div class="st-tx"><div class="eye">${esc(catName(s.cat))}${where ? '<span class="dot"></span>' + esc(where) : ''}</div><h1>${esc(s.name)}</h1><p>${esc(s.domain)}${T.native ? ' · Shop right here in Drop' : ''}</p>
+            <div class="acts"><button class="btn${fav ? '' : ' btn-solid'}" data-fav="${esc(s.domain)}" data-follow>${fav ? I.check + 'Following' : I.plus + 'Follow'}</button><button class="btn" data-visit="${esc(s.domain)}">${I.ext}${WEB() ? 'Visit site' : 'Visit site in Drop'}</button></div></div></div>
+        ${pics.length ? `<div class="st-col n${pics.length}">${pics.map(p => `<button data-pp="${esc(p.key)}" title="${esc(p.title)}"><img src="${esc(SH.img(p.image, 600))}" alt="" decoding="async" data-drop-img></button>`).join('')}</div>` : ''}
+        ${!T.native ? `<div class="st-note"><div class="eye">Shop on their site</div><h2>${esc(s.name)} does not share its products</h2><p>Drop can show products right here only for stores that publish them. Open ${esc(s.name)} to shop there${WEB() ? '' : '; Drop still reads prices and orders on its pages'}.</p><button class="btn btn-solid big" data-visit="${esc(s.domain)}">${I.ext}Open ${esc(s.name)}</button></div>` : ''}
+      </section>
+      <div class="st-bar"><form class="st-search" id="st-search"><label class="filt-w">${I.search}<input id="st-q" class="filt" placeholder="Search ${esc(s.name)}" value="${esc(T.q)}" autocomplete="off" spellcheck="false"></label>${T.results ? '<button type="button" class="btn btn-ghost" data-st-clear>Clear</button>' : ''}</form><span class="sp"></span><span class="st-count">${T.results ? plural(T.results.length, 'result') : T.items.length ? plural(T.items.length, 'piece') + (T.more ? ' so far' : '') : T.loading ? 'Loading the collection' : T.native ? '' : 'Search opens the store'}</span></div>
       ${T.results && !T.results.length ? emptyHTML({ glyph: I.search, title: 'Nothing by that name', text: `${esc(s.name)} has nothing matching "${esc(T.q)}". Try another word.` }) : ''}
       ${T.failed && !list.length ? emptyHTML({ glyph: I.offline, title: 'This store did not answer', text: 'It may be closed for now or busy. You can still visit its site.', acts: `<button class="btn btn-solid" data-visit="${esc(s.domain)}">${I.ext}Visit site</button>` }) : ''}
       <div class="pgrid2" id="sgrid">${list.map(pcHTML).join('')}${!list.length && T.loading ? skelHTML(12) : ''}</div>
@@ -351,7 +417,7 @@
     const price = v && v.price != null ? v.price : p.price, cmp = v ? v.compare : p.compare, avail = v ? v.available : p.available;
     const off = cmp && price ? Math.round((1 - price / cmp) * 100) : 0, on = S.savedKeys.has(p.key);
     const canBuy = !!(v && avail);
-    return `<button class="pp-store" data-sopen="${esc(p.domain)}">${logoHTML(p.host, s.name, 'round')}${esc(s.name || p.store)}<em>View store</em></button>
+    return `<div class="pp-top"><button class="pp-store" data-sopen="${esc(p.domain)}">${logoHTML(p.host, s.name, 'round')}${esc(s.name || p.store)}<em>View store</em></button><button class="ibtn saveb sm${on ? ' on' : ''}" data-psave="${esc(p.key)}" title="${on ? 'Saved' : 'Save'}">${I.heart}</button></div>
       <h1>${esc(p.title || 'Loading')}</h1><div class="pp-sub">${[p.vendor && p.vendor !== s.name ? esc(p.vendor) : '', esc(p.type)].filter(Boolean).join(' · ')}</div>
       <div class="pp-price">${price != null ? `<b${cmp ? ' class="sale"' : ''}>${money(price, p.currency)}</b>` : ''}${cmp ? `<s>${money(cmp, p.currency)}</s><span class="pill off">${off}% off</span>` : ''}</div>
       ${ppCurHTML(price, p.currency, s.name || p.store)}
@@ -362,7 +428,7 @@
         <button class="btn big saveb${on ? ' on' : ''}" data-psave="${esc(p.key)}">${I.heart}<span>${on ? 'Saved' : 'Save'}</span></button></div>
       ${pd(price, p.currency).converted ? `<div class="pp-fine strong">${esc(s.name || p.store)} charges in ${esc(CU.nameOf(p.currency || 'USD'))}: you pay ${esc(CU.format(price * T.qty, p.currency || 'USD'))} at checkout. The ${esc(CU.nameOf(wantCur()))} price is an estimate at today's rate.</div>` : ''}
       <div class="pp-fine">${WEB() ? `Buy opens ${esc(s.name || p.store)} in a new tab with this in your cart. You check out and pay on their site.` : `Buy opens ${esc(s.name || p.store)}'s checkout here in Drop with this in your cart. You pay the store directly, and the order lands in Orders.`}</div>
-      ${p.desc ? `<div class="pp-desc"><h4>About this item</h4>${esc(p.desc)}</div>` : ''}`;
+      <div class="pp-promise"><span>${I.shield}You pay the store directly</span><span>${I.bell}Save it and Drop watches the price</span><span>${I.truck}The order lands in Orders</span></div>`;
   }
   function ppCurHTML(price, cur, store) {
     if (price == null) return '';
@@ -390,12 +456,16 @@
     const p = T.p;
     if (T.missing) { setView(`<button class="backb" data-back>${I.back}Back</button>` + emptyHTML({ glyph: I.offline, title: 'This product is not available', text: 'The store may have taken it down, or did not answer just now.', acts: `<button class="btn" data-visit="${esc(p.domain)}">Visit the store</button>` }), 'product-missing'); return; }
     const v = curVariant(), imgs = [...new Set([...(v && v.image ? [v.image] : []), ...(p.images || [])])].slice(0, 12);
-    setView(`<button class="backb" data-back>${I.back}Back</button>
-      <div class="pp"><div class="pp-gal"><div class="pp-gwrap"><div class="pp-track" id="pp-track">${imgs.length ? imgs.map((u, i) => `<div class="slide"><img src="${esc(SH.img(u, 1000))}" alt="" ${i ? 'loading="lazy"' : ''} decoding="async" data-drop-img></div>`).join('') : `<div class="slide">${I.bag}</div>`}</div>
-        ${imgs.length > 1 ? `<button class="pp-nav l" data-gal="-1" title="Previous picture">${I.back}</button><button class="pp-nav r" data-gal="1" title="Next picture">${I.fwd}</button><div class="pp-dots" id="pp-dots">${imgs.map((_, i) => `<i${i ? '' : ' class="on"'}></i>`).join('')}</div>` : ''}</div>
-        ${imgs.length > 1 ? `<div class="pp-thumbs" id="pp-thumbs">${imgs.map((u, i) => `<button data-thumb="${i}"${i ? '' : ' class="on"'}><img src="${esc(SH.img(u, 160))}" alt="" loading="lazy" decoding="async" data-drop-img></button>`).join('')}</div>` : ''}</div>
+    // 1.6: thumbnails in a column beside a large picture, the buy panel as a sticky card on the right, the story and
+    // more from the store below
+    const sName = (storeOf(p.domain) || {}).name || p.store;
+    setView(`<nav class="crumbs"><button class="backb" data-back>${I.back}Back</button><span>/</span><button class="lnk" data-sopen="${esc(p.domain)}">${esc(sName)}</button><span>/</span><em>${esc(p.title || 'Product')}</em></nav>
+      <div class="pp"><div class="pp-gal${imgs.length > 1 ? ' multi' : ''}">${imgs.length > 1 ? `<div class="pp-thumbs" id="pp-thumbs">${imgs.map((u, i) => `<button data-thumb="${i}"${i ? '' : ' class="on"'}><img src="${esc(SH.img(u, 160))}" alt="" loading="lazy" decoding="async" data-drop-img></button>`).join('')}</div>` : ''}
+        <div class="pp-gwrap"><div class="pp-track" id="pp-track">${imgs.length ? imgs.map((u, i) => `<div class="slide"><img src="${esc(SH.img(u, 1000))}" alt="" ${i ? 'loading="lazy"' : ''} decoding="async" data-drop-img></div>`).join('') : `<div class="slide">${I.bag}</div>`}</div>
+        ${imgs.length > 1 ? `<button class="pp-nav l" data-gal="-1" title="Previous picture">${I.back}</button><button class="pp-nav r" data-gal="1" title="Next picture">${I.fwd}</button><div class="pp-dots" id="pp-dots">${imgs.map((_, i) => `<i${i ? '' : ' class="on"'}></i>`).join('')}</div>` : ''}<span class="pp-count">${imgs.length > 1 ? `${imgs.length} pictures` : ''}</span></div></div>
         <div class="pp-info" id="pp-info">${ppInfoHTML()}</div></div>
-      ${T.more && T.more.length ? `<div class="sec-h"><h2>More from ${esc(p.store)}</h2><span class="sp"></span><button class="btn btn-ghost small" data-sopen="${esc(p.domain)}">View store</button></div><div class="pgrid2">${T.more.map(pcHTML).join('')}</div>` : ''}`, 'product|' + p.key);
+      ${p.desc ? `<section class="pp-story"><div class="eye">The piece</div><h2>About this item</h2><div class="pp-desc">${esc(p.desc)}</div></section>` : ''}
+      ${T.more && T.more.length ? `<section class="shelf-sec"><div class="sec-h"><span class="eye">From the same store</span><h2>More from ${esc(p.store)}</h2><span class="sp"></span><button class="lnk" data-sopen="${esc(p.domain)}">View store</button></div><div class="shelf">${T.more.map(pcHTML).join('')}</div></section>` : ''}`, 'product|' + p.key);
     const tr = $('#pp-track');
     if (tr) { let q = false; tr.addEventListener('scroll', () => { if (q) return; q = true; requestAnimationFrame(() => { q = false; const i = Math.round(tr.scrollLeft / Math.max(1, tr.clientWidth)); if (i !== T.img) { T.img = i; $$('#pp-dots i').forEach((d, k) => d.classList.toggle('on', k === i)); $$('#pp-thumbs button').forEach((d, k) => d.classList.toggle('on', k === i)); } }); }, { passive: true }); }
   }
@@ -441,14 +511,15 @@
     return `<div class="pcard${tr && tr.down ? ' dropped' : ''}" data-sid="${esc(it.id)}">
       <div class="p-img go" data-sopen-saved="${esc(it.id)}">${it.image ? `<img alt="" data-pimg="${esc(it.image)}" data-drop-img>` : ''}<span class="p-ph">${logoHTML(it.host || hostOf(it.url), it.store, 'pl')}</span></div>
       ${tr && tr.down ? `<span class="p-badge">${I.down}${tr.pct}% off</span>` : ''}${it.availability === 'out' ? '<span class="p-badge out">Sold out</span>' : ''}
+      <button class="ibtn p-bell bell${it.notify === false ? '' : ' on'}" data-notify="${esc(it.id)}" title="${it.notify === false ? 'Price alerts off' : 'Price alerts on'}">${I.bell}</button>
       <div class="p-body">
         <div class="p-store">${logoHTML(it.host || hostOf(it.url), it.store, 'sm')}<span>${esc(it.store || hostOf(it.url))}</span>${it.collection ? `<em>${esc(it.collection)}</em>` : ''}</div>
         <div class="p-name" title="${esc(it.name)}">${esc(it.name)}</div>
-        <div class="p-price"><b>${it.price != null ? money(it.price, it.currency) : 'No price yet'}</b>${tr && tr.down ? `<s>${money(tr.ref, it.currency)}</s>` : ''}${av ? `<span class="pill ${av[1]}">${av[0]}</span>` : ''}</div>
-        <div class="p-trend">${spark(it.history)}<div class="p-lh"><span>Low <b>${money(it.low, it.currency) || '-'}</b></span><span>High <b>${money(it.high, it.currency) || '-'}</b></span></div></div>
+        <div class="p-ledger"><div class="p-price"><b>${it.price != null ? money(it.price, it.currency) : 'No price yet'}</b>${tr && tr.down ? `<s>${money(tr.ref, it.currency)}</s>` : ''}</div>${spark(it.history, 120, 30)}</div>
+        <div class="p-lh"><span>Low <b>${money(it.low, it.currency) || '-'}</b></span><span>High <b>${money(it.high, it.currency) || '-'}</b></span>${av ? `<span class="pill ${av[1]}">${av[0]}</span>` : ''}</div>
         <div class="p-acts"><button class="btn btn-solid small" data-sopen-saved="${esc(it.id)}">${I.bag}${it.shopify ? 'View' : 'Shop'}</button><button class="ibtn" data-check="${esc(it.id)}" title="Check the price now">${I.reload}</button>
           <label class="ibtn sel" title="Collection">${I.folder}<select data-col="${esc(it.id)}"><option value="">No collection</option>${cols.map(c => `<option${c === it.collection ? ' selected' : ''}>${esc(c)}</option>`).join('')}<option value="__new">New collection...</option></select></label>
-          <button class="ibtn bell${it.notify === false ? '' : ' on'}" data-notify="${esc(it.id)}" title="${it.notify === false ? 'Price alerts off' : 'Price alerts on'}">${I.bell}</button><span class="sp"></span><button class="ibtn" data-unsave="${esc(it.id)}" title="Remove">${I.trash}</button></div>
+          <span class="sp"></span><button class="ibtn" data-unsave="${esc(it.id)}" title="Remove">${I.trash}</button></div>
         <div class="p-meta">${it.checked ? 'Checked ' + ago(it.checked) : ''}${it.lastError ? ' · could not read the store last time' : ''}</div>
       </div></div>`;
   }
@@ -480,23 +551,24 @@
     for (const tl of $$('.tl:not([data-drawn])', root)) {
       tl.dataset.drawn = '1';
       const fill = $('.tl-fill', tl), target = +tl.dataset.step / 3;
-      fill.style.transform = `scaleX(${target})`; // 1.4: no growing animation, it is simply drawn
+      if (still()) fill.style.transform = `scaleX(${target})`; else requestAnimationFrame(() => { fill.style.transform = `scaleX(${target})`; }); // 1.6: it grows on a smooth ease
     }
   }
   function ocardHTML(o, compact = false) {
     const [k, v] = etaLine(o);
     const pill = o.status === 'delivered' ? 'ok' : o.status === 'out' ? 'hot' : o.status === 'transit' ? 'go' : '';
     const host = o.host || hostOf(o.url);
+    const pic = o.items && o.items[0] ? (o.items[0].image || pictureFor(o.items[0].name)) : '';
+    // 1.6: a ticket. The stub on the left holds the date in the display face; the body holds the order and its timeline
     return `<div class="ocard st-${o.status}${compact ? ' compact' : ''}${o.archived ? ' arch' : ''}" data-oid="${esc(o.id)}">
-      <div class="o-head">${host ? logoHTML(host, o.shop, 'lg') : `<span class="logo-t glyph lg">${I.box}</span>`}
-        <div class="o-tt"><div class="o-name">${esc(o.name)}</div><div class="o-sub">${esc(o.shop || 'Parcel')}${o.carrierName ? ` · ${esc(o.carrierName)}` : ''}${o.orderNo ? ` · Order ${esc(o.orderNo)}` : ''}</div></div>
-        <span class="pill st ${pill}">${esc(o.statusText || STEPS[o.step || 0])}</span></div>
-      <div class="o-eta"><small>${esc(k)}</small><b>${esc(v)}</b>${o.number ? `<button class="num" data-copy="${esc(o.number)}" title="Copy the tracking number">${esc(o.number)}${I.copy}</button>` : ''}</div>
+      <div class="o-stub"><small>${esc(k)}</small><b${v.length > 14 ? ' class="long"' : ''}>${esc(v)}</b><span class="pill st ${pill}">${esc(o.statusText || STEPS[o.step || 0])}</span></div>
+      <div class="o-main"><div class="o-head">${pic ? productImg(pic, o.name, host, o.shop) : host ? logoHTML(host, o.shop, 'lg') : `<span class="logo-t glyph lg">${I.box}</span>`}
+        <div class="o-tt"><div class="o-shop">${host ? logoHTML(host, o.shop, 'xs') : ''}<span>${esc(o.shop || 'Parcel')}</span></div><div class="o-name">${esc(o.name)}</div><div class="o-sub">${o.carrierName ? esc(o.carrierName) : 'Carrier not known yet'}${o.orderNo ? ` · Order ${esc(o.orderNo)}` : ''}</div></div>
+        ${o.number ? `<button class="num" data-copy="${esc(o.number)}" title="Copy the tracking number">${esc(o.number)}${I.copy}</button>` : ''}</div>
       ${timelineHTML(o)}
       ${compact ? '' : `<div class="o-acts">${o.open ? `<button class="btn btn-solid small" data-oopen="${esc(o.id)}">${I.ext}${o.number ? 'Open on carrier site' : 'Open order page'}</button>` : ''}
-        ${WEB() ? '' : `<button class="btn small" data-orefresh="${esc(o.id)}">${I.reload}Refresh</button>`}<button class="btn small btn-ghost" data-odetail="${esc(o.id)}">Details</button><span class="sp"></span>
-        <button class="ibtn" data-oarch="${esc(o.id)}" title="${o.archived ? 'Move back to active' : 'Archive'}">${I.archive}</button></div>
-        <div class="o-meta">${o.checked ? 'Checked ' + ago(o.checked) : 'Added ' + ago(o.added)}</div>`}
+        ${WEB() ? '' : `<button class="btn small" data-orefresh="${esc(o.id)}">${I.reload}Refresh</button>`}<button class="btn small btn-ghost" data-odetail="${esc(o.id)}">Details</button><span class="sp"></span><span class="o-meta">${o.checked ? 'Checked ' + ago(o.checked) : 'Added ' + ago(o.added)}</span>
+        <button class="ibtn" data-oarch="${esc(o.id)}" title="${o.archived ? 'Move back to active' : 'Archive'}">${I.archive}</button></div>`}</div>
     </div>`;
   }
 
@@ -505,7 +577,7 @@
   function stileHTML(s) {
     const fav = S.favs.includes(s.domain);
     return `<div class="stile" data-store="${esc(s.domain)}">${logoHTML(s.domain, s.name, 'lg')}
-      <div class="s-tx"><b>${esc(s.name)}</b><span>${s.shopify ? '<em class="tagn">Shop in Drop</em> · ' : ''}${esc(catName(s.cat))}</span></div>
+      <div class="s-tx"><b>${esc(s.name)}</b><span>${esc(catName(s.cat))}</span>${s.shopify ? '<em class="tagn">Shop in Drop</em>' : ''}</div>
       <button class="ibtn fav${fav ? ' on' : ''}" data-fav="${esc(s.domain)}" title="${fav ? 'Unfollow' : 'Follow this store'}">${heart(fav)}</button></div>`;
   }
   function storeList() {
@@ -529,14 +601,20 @@
     const list = storeList();
     const cc = Object.entries(S.countries).filter(([k]) => k !== 'WW').sort((a, b) => a[1].localeCompare(b[1]));
     const nSh = S.stores.filter(s => s.shopify).length;
-    const top = pageHead('Stores', `${S.stores.length.toLocaleString()} stores from every continent. ${nSh.toLocaleString()} of them open right here in Drop; the rest open ${WEB() ? 'on their own site' : 'in the built-in browser'}.`);
-    const filt = `<div class="sfilter"><label class="filt-w">${I.search}<input id="store-q" class="filt" placeholder="Find a store" value="${esc(S.storeQ)}" autocomplete="off" spellcheck="false"></label>
-      <label class="selw">${I.pin}<select id="store-cc"><option value="">Every country</option>${cc.map(([k, v]) => `<option value="${k}"${k === S.storeCountry ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select></label></div>
-      <div class="chips cats"><button class="chip${!S.storeCat ? ' on' : ''}" data-cat="">All</button><button class="chip${S.storeCat === 'native' ? ' on' : ''}" data-cat="native">Shop in Drop</button><button class="chip${S.storeCat === 'fav' ? ' on' : ''}" data-cat="fav">Following</button>${S.cats.map(([id, n]) => `<button class="chip${S.storeCat === id ? ' on' : ''}" data-cat="${id}">${esc(n)}</button>`).join('')}</div>`;
-    const any = WEB() ? '' : `<form class="anystore" id="anystore"><span class="as-ic">${I.globe}</span><div class="as-tx"><b>Any other store</b><span>Type its address to open it in the browser.</span></div><input id="anystore-in" placeholder="store.com" autocomplete="off" spellcheck="false"><button class="btn btn-solid">Open</button></form>`;
-    const body = list.length ? `<div class="sec-h"><h2>${S.storeCat === 'fav' ? 'Following' : S.storeCat === 'native' ? 'Shop in Drop' : S.storeCat ? esc(catName(S.storeCat)) : 'All stores'}</h2><span class="sub">${list.length.toLocaleString()} ${S.storeCountry ? 'shipping to ' + esc(S.countries[S.storeCountry]) : 'stores'}</span></div><div class="sgrid">${list.slice(0, S.storeShown).map(stileHTML).join('')}</div>${list.length > S.storeShown ? `<div class="more-w"><button class="btn" data-more-stores="1">Show more stores<span class="sub">${(list.length - S.storeShown).toLocaleString()} more</span></button></div>` : ''}`
-      : emptyHTML({ glyph: I.stores, title: S.storeCat === 'fav' && !S.storeQ ? 'No stores followed yet' : 'No store by that name', text: S.storeCat === 'fav' && !S.storeQ ? 'Tap the heart on any store to follow it. Its products come first in Discover.' : WEB() ? 'Try another name.' : 'Type its address in Any other store below and shop there all the same.' });
-    setView(top + filt + body + any, 'stores');
+    if (!S.catCount || S.catCount.n !== S.stores.length) { const c = { n: S.stores.length }; for (const s of S.stores) c[s.cat] = (c[s.cat] || 0) + 1; S.catCount = c; }
+    // 1.6: an index with a sticky filter column on the left, like a magazine's store guide
+    const catB = (id, n, count) => `<button class="chip${S.storeCat === id ? ' on' : ''}" data-cat="${id}"><span>${esc(n)}</span><em>${count != null ? count.toLocaleString() : ''}</em></button>`;
+    const side = `<aside class="dir-side"><div class="eye">The directory</div><h1>Stores</h1><p>${S.stores.length.toLocaleString()} stores from every continent. ${nSh.toLocaleString()} open right here in Drop; the rest open ${WEB() ? 'on their own site' : 'in the built-in browser'}.</p>
+      <label class="filt-w">${I.search}<input id="store-q" class="filt" placeholder="Find a store" value="${esc(S.storeQ)}" autocomplete="off" spellcheck="false"></label>
+      <label class="selw">${I.pin}<select id="store-cc"><option value="">Every country</option>${cc.map(([k, v]) => `<option value="${k}"${k === S.storeCountry ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
+      <div class="dir-cats chips">${catB('', 'All stores', S.stores.length)}${catB('native', 'Shop in Drop', nSh)}${catB('fav', 'Following', S.favs.length)}<i class="dir-rule"></i>${S.cats.map(([id, n]) => catB(id, n, S.catCount[id] || 0)).join('')}</div>
+      ${WEB() ? '' : `<form class="anystore" id="anystore"><div class="as-tx"><b>Any other store</b><span>Type its address to open it in the browser.</span></div><div class="as-row"><input id="anystore-in" placeholder="store.com" autocomplete="off" spellcheck="false"><button class="btn btn-solid small">Open</button></div></form>`}</aside>`;
+    const title = S.storeCat === 'fav' ? 'Following' : S.storeCat === 'native' ? 'Shop in Drop' : S.storeCat ? esc(catName(S.storeCat)) : 'All stores';
+    const feat = !S.storeQ && !S.storeCat && !S.storeCountry ? S.stores.filter(s => s.shopify).slice(0, 4) : [];
+    const featHTML = feat.length ? `<section class="dir-feat"><div class="sec-h"><span class="eye">Shop in Drop</span><h2>The house favourites</h2></div><div class="feat-row">${feat.map((s, i) => `<button class="feat" data-store="${esc(s.domain)}" style="--h:${hue(s.domain)}"><span class="feat-no">0${i + 1}</span>${logoHTML(s.domain, s.name, 'xl')}<b>${esc(s.name)}</b><span>${esc(catName(s.cat))}</span></button>`).join('')}</div></section>` : '';
+    const body = list.length ? `<div class="sec-h"><span class="eye">${S.storeCountry ? 'Shipping to ' + esc(S.countries[S.storeCountry]) : 'The full directory'}</span><h2>${title}</h2><span class="sp"></span><span class="sub">${list.length.toLocaleString()} stores</span></div><div class="sgrid">${list.slice(0, S.storeShown).map(stileHTML).join('')}</div>${list.length > S.storeShown ? `<div class="more-w"><button class="btn" data-more-stores="1">Show more stores<span class="sub">${(list.length - S.storeShown).toLocaleString()} more</span></button></div>` : ''}`
+      : emptyHTML({ glyph: I.stores, title: S.storeCat === 'fav' && !S.storeQ ? 'No stores followed yet' : 'No store by that name', text: S.storeCat === 'fav' && !S.storeQ ? 'Tap the heart on any store to follow it. Its products come first in Discover.' : WEB() ? 'Try another name.' : 'Type its address in Any other store and shop there all the same.' });
+    setView(`<div class="dir">${side}<div class="dir-main">${featHTML}${body}</div></div>`, 'stores');
   }
 
   // ---------- the built-in browser (stores without a native page) ----------
@@ -586,7 +664,7 @@
   let lastRect = '';
   function syncBrowser() {
     const bv = $('#bview');
-    const covered = !$('#dlg').hidden || !$('#intro').hidden || !$('#sheet').hidden;
+    const covered = !$('#dlg').hidden || !$('#intro').hidden || !$('#sheet').hidden || !$('#cmd').hidden;
     let r = null;
     if (S.view === 'shop' && bv && !covered && activeTab()) { const b = bv.getBoundingClientRect(); r = { x: b.left, y: b.top, width: b.width, height: b.height }; }
     const k = JSON.stringify(r);
@@ -609,7 +687,7 @@
   async function renderSearch() {
     const q = S.searchQ.trim();
     if (!S.searchStores) S.searchStores = defaultSearchStores();
-    if (!q) { setView(emptyHTML({ glyph: I.search, title: 'Search every store at once', text: 'Type what you want in the box at the top.' }), 'search-empty'); return; }
+    if (!q) { setView(emptyHTML({ glyph: I.search, title: 'Search every store at once', text: 'Type what you want in the search at the top.', acts: '<button class="btn btn-solid" data-cmd>Search</button>' }), 'search-empty'); return; }
     const key = 'search|' + q + '|' + S.searchStores.join(',');
     const t = q.toLowerCase().replace(/[^a-z0-9 .]/g, '').trim();
     const stores = t.length > 1 ? S.stores.filter(s => s.name.toLowerCase().includes(t) || s.domain.startsWith(t)).slice(0, 8) : [];
@@ -617,10 +695,11 @@
     const urls = WEB() ? null : await G.searchUrls(q, S.searchStores);
     const cards = urls ? [`<div class="scard web"><span class="sc-ic">${I.globe}</span><div class="sc-tx"><b>Every store on the web</b><span>${esc(urls.engine)}</span></div><button class="btn btn-solid" data-open-url="${esc(urls.web)}">Search${I.fwd}</button></div>`]
       .concat(urls.stores.map(s => `<div class="scard">${logoHTML(s.domain, s.name, 'lg')}<div class="sc-tx"><b>${esc(s.name)}</b><span>${s.own ? 'The store’s own search' : 'Web search limited to ' + esc(s.domain)}</span></div><button class="ibtn" data-unpick="${esc(s.domain)}" title="Remove from this search">${I.x}</button><button class="btn" data-open-url="${esc(s.url)}">Search${I.fwd}</button></div>`)) : [];
-    setView(pageHead(`Results for “${esc(q.length > 40 ? q.slice(0, 39) + '...' : q)}”`, 'Products you can buy right here come first.', urls ? `<button class="btn" data-open-all>${I.plus}Open all as tabs</button><button class="btn" data-compare>${I.split}Two side by side</button>` : '')
-      + (stores.length ? `<div class="sec-h"><h2>Stores</h2></div><div class="sr-stores">${stores.map(s => `<button class="chip" data-store="${esc(s.domain)}">${logoHTML(s.domain, s.name, 'xs')}${esc(s.name)}</button>`).join('')}</div>` : '')
-      + `<div class="sec-h"><h2>Shop in Drop</h2><span class="sub">From stores that open right here</span></div><div class="pgrid2" id="sr-native">${native ? native.map(pcHTML).join('') : skelHTML(6)}</div>${native && !native.length ? emptyHTML({ glyph: I.search, title: 'Nothing here yet', text: 'None of the stores Drop checked has that. Try other words, or the stores below.' }) : ''}`
-      + (urls ? `<div class="sec-h"><h2>Everywhere else</h2><span class="sub">Opens in the browser; your picks are remembered</span></div><div class="pick"><label class="filt-w">${I.plus}<input id="pick-in" class="filt" placeholder="Add a store to this search" autocomplete="off" spellcheck="false"></label><div class="pick-sug" id="pick-sug"></div></div><div class="scards">${cards.join('')}</div>` : ''), key);
+    // 1.6: products first in a wide column, the stores and the rest of the web in a column on the right
+    const side = (stores.length ? `<div class="sr-box"><div class="eye">Stores</div><div class="sr-stores">${stores.map(s => `<button class="sr-st" data-store="${esc(s.domain)}">${logoHTML(s.domain, s.name, 'sm')}<span>${esc(s.name)}</span>${I.fwd}</button>`).join('')}</div></div>` : '')
+      + (urls ? `<div class="sr-box"><div class="eye">Everywhere else</div><p class="sr-note">Opens in the browser; your picks are remembered.</p><div class="pick"><label class="filt-w">${I.plus}<input id="pick-in" class="filt" placeholder="Add a store to this search" autocomplete="off" spellcheck="false"></label><div class="pick-sug" id="pick-sug"></div></div><div class="scards">${cards.join('')}</div></div>` : '');
+    setView(pageHead(`<em>Results for</em> ${esc(q.length > 40 ? q.slice(0, 39) + '...' : q)}`, 'Products you can buy right here come first.', urls ? `<button class="btn" data-open-all>${I.plus}Open all as tabs</button><button class="btn" data-compare>${I.split}Two side by side</button>` : '', 'Search')
+      + `<div class="sr${side ? '' : ' solo'}"><div class="sr-main"><div class="sec-h"><span class="eye">Shop in Drop</span><h2>${native ? plural(native.length, 'piece') : 'Looking'}</h2><span class="sp"></span><span class="sub">From stores that open right here</span></div><div class="pgrid2" id="sr-native">${native ? native.map(pcHTML).join('') : skelHTML(6)}</div>${native && !native.length ? emptyHTML({ glyph: I.search, title: 'Nothing here yet', text: 'None of the stores Drop checked has that. Try other words, or the stores on the right.' }) : ''}</div>${side ? `<aside class="sr-side">${side}</aside>` : ''}</div>`, key);
     S.lastSearch = urls;
     if (!native) {
       const got = await G.shopSearch(q).catch(() => []);
@@ -636,12 +715,15 @@
     if (S.savedSort === 'drop') list = [...list].sort((a, b) => ((trend(b) && trend(b).down ? trend(b).pct : -1) - (trend(a) && trend(a).down ? trend(a).pct : -1)));
     else if (S.savedSort === 'price') list = [...list].sort((a, b) => (a.price ?? 1e12) - (b.price ?? 1e12));
     const every = S.settings.priceEveryH === 1 ? 'every hour' : 'every ' + (S.settings.priceEveryH || 6) + ' hours';
-    const top = pageHead('Saved', WEB() ? 'Prices are checked each time you open Drop. The Mac and Windows app checks them in the background and tells you when one drops.' : `Drop checks every saved price ${every} while it runs, and tells you when one drops or comes back in stock.`, S.saved.length ? `<button class="btn" data-check-all>${I.reload}Check all</button>` : '');
+    const drops = S.saved.filter(s => { const t = trend(s); return t && t.down; });
+    const alerts = S.saved.filter(s => s.notify !== false).length;
+    const top = pageHead('Saved', WEB() ? 'Prices are checked each time you open Drop. The Mac and Windows app checks them in the background and tells you when one drops.' : `Drop checks every saved price ${every} while it runs, and tells you when one drops or comes back in stock.`, S.saved.length ? `<button class="btn" data-check-all>${I.reload}Check all</button>` : '', 'Your wishlist');
     if (!S.saved.length) { setView(top + emptyHTML({ glyph: I.heart, title: 'Nothing saved yet', text: 'Tap the heart on any product. Drop keeps its price history and tells you when it drops.', acts: `<button class="btn btn-solid big" data-go="home">${I.home}Discover</button>` }), 'saved-empty'); return; }
-    const bar = `<div class="sec-h"><div class="chips">${['', ...cols].map(c => `<button class="chip${S.savedCol === c ? ' on' : ''}" data-scol="${esc(c)}">${c ? esc(c) : 'All'}<em>${c ? S.saved.filter(s => s.collection === c).length : S.saved.length}</em></button>`).join('')}<button class="chip" data-newcol>${I.plus}New collection</button></div><span class="sp"></span>
+    const stats = `<div class="stats"><div><b>${S.saved.length}</b><span>${S.saved.length === 1 ? 'piece' : 'pieces'} saved</span></div><div class="${drops.length ? 'hot' : ''}"><b>${drops.length}</b><span>cheaper now</span></div><div><b>${alerts}</b><span>price ${alerts === 1 ? 'alert' : 'alerts'} on</span></div><div><b>${cols.length}</b><span>${cols.length === 1 ? 'collection' : 'collections'}</span></div></div>`;
+    const bar = `<div class="tbar"><div class="utabs">${['', ...cols].map(c => `<button class="chip${S.savedCol === c ? ' on' : ''}" data-scol="${esc(c)}">${c ? esc(c) : 'Everything'}<em>${c ? S.saved.filter(s => s.collection === c).length : S.saved.length}</em></button>`).join('')}<button class="chip add" data-newcol>${I.plus}New collection</button></div><span class="sp"></span>
       <div class="seg">${[['recent', 'Recent'], ['drop', 'Biggest drop'], ['price', 'Price']].map(([k, n]) => `<button class="seg-b${S.savedSort === k ? ' on' : ''}" data-ssort="${k}">${n}</button>`).join('')}</div></div>`;
-    const rec = S.recent.length && !WEB() ? `<div class="sec-h"><h2>Recently viewed</h2><span class="sub">Products you looked at in the browser</span><span class="sp"></span><button class="btn btn-ghost small" data-clear-recent>Clear</button></div><div class="minis">${S.recent.slice(0, 8).map(miniHTML).join('')}</div>` : '';
-    setView(top + bar + (list.length ? `<div class="pgrid">${list.map(pcardHTML).join('')}</div>` : emptyHTML({ glyph: I.folder, title: 'This collection is empty', text: 'Use the folder button on a saved item to move it here.' })) + rec, 'saved');
+    const rec = S.recent.length && !WEB() ? `<section class="shelf-sec"><div class="sec-h"><span class="eye">From the browser</span><h2>Recently viewed</h2><span class="sp"></span><button class="lnk" data-clear-recent>Clear</button></div><div class="minis">${S.recent.slice(0, 8).map(miniHTML).join('')}</div></section>` : '';
+    setView(top + stats + bar + (list.length ? `<div class="pgrid">${list.map(pcardHTML).join('')}</div>` : emptyHTML({ glyph: I.folder, title: 'This collection is empty', text: 'Use the folder button on a saved item to move it here.' })) + rec, 'saved');
   }
 
   // ---------- Orders ----------
@@ -649,13 +731,15 @@
     const act = S.orders.filter(o => !o.archived && o.status !== 'delivered');
     const done = S.orders.filter(o => o.archived || o.status === 'delivered');
     const list = S.ordersTab === 'active' ? act : done;
-    const top = pageHead('Orders', WEB() ? 'Paste any tracking number or link: Drop finds the carrier and links you to its tracking page. The app also adds orders by itself after checkout and follows them for you.' : 'Orders land here by themselves when you check out. Paste any tracking number or link from any carrier, and Drop keeps an eye on it.')
-      + `<form class="track-box" id="track-f"><span id="track-ic">${I.box}</span><input id="track-in" placeholder="Paste a tracking number or link" autocomplete="off" spellcheck="false" value="${esc(S.trackVal || '')}"><span class="tk-det" id="track-det"></span><button type="button" class="btn btn-ghost small" data-paste>${I.paste}Paste</button><button class="btn btn-solid small">Track</button></form>`;
-    const tabs = `<div class="sec-h"><div class="seg"><button class="seg-b${S.ordersTab === 'active' ? ' on' : ''}" data-otab="active">On the way<em>${act.length}</em></button><button class="seg-b${S.ordersTab === 'done' ? ' on' : ''}" data-otab="done">Delivered and archived<em>${done.length}</em></button></div><span class="sp"></span>${act.length && !WEB() ? `<button class="btn small" data-orefresh="">${I.reload}Refresh all</button>` : ''}</div>`;
+    // 1.6: the list of parcels as tickets on the left, the tracking desk in a sticky column on the right
+    const top = pageHead('Orders', WEB() ? 'Paste any tracking number or link: Drop finds the carrier and links you to its tracking page.' : 'Orders land here by themselves when you check out, and Drop keeps an eye on every parcel.', '', 'Parcels and deliveries');
+    const side = `<aside class="ord-side"><form class="track-box" id="track-f"><div class="eye">Track a parcel</div><h3>Any carrier, any number</h3><div class="tk-in"><span id="track-ic">${I.box}</span><input id="track-in" placeholder="Paste a tracking number or link" autocomplete="off" spellcheck="false" value="${esc(S.trackVal || '')}"></div><span class="tk-det" id="track-det"></span><div class="tk-acts"><button type="button" class="btn btn-ghost small" data-paste>${I.paste}Paste</button><span class="sp"></span><button class="btn btn-solid small">Track${I.fwd}</button></div><p class="tk-fine">${WEB() ? 'UPS, FedEx, USPS, DHL, Royal Mail and 400 more carriers.' : 'UPS, FedEx, USPS, DHL, Royal Mail and 400 more. Orders from checkouts in Drop add themselves.'}</p></form>
+      <div class="ord-sum"><div><b>${act.length}</b><span>on the way</span></div><div><b>${act.filter(o => o.status === 'out').length}</b><span>arriving today</span></div><div><b>${done.length}</b><span>delivered</span></div></div></aside>`;
+    const tabs = `<div class="tbar"><div class="seg"><button class="seg-b${S.ordersTab === 'active' ? ' on' : ''}" data-otab="active">On the way<em>${act.length}</em></button><button class="seg-b${S.ordersTab === 'done' ? ' on' : ''}" data-otab="done">Delivered and archived<em>${done.length}</em></button></div><span class="sp"></span>${act.length && !WEB() ? `<button class="btn small" data-orefresh="">${I.reload}Refresh all</button>` : ''}</div>`;
     const body = list.length ? `<div class="olist">${list.map(o => ocardHTML(o)).join('')}</div>`
-      : S.ordersTab === 'active' ? emptyHTML({ glyph: I.truck, title: 'Nothing on the way', text: 'Paste a tracking number above. UPS, FedEx, USPS, DHL, Royal Mail, Canada Post, Australia Post and 400 more carriers.' })
+      : S.ordersTab === 'active' ? emptyHTML({ glyph: I.truck, title: 'Nothing on the way', text: 'Paste a tracking number on the right. UPS, FedEx, USPS, DHL, Royal Mail, Canada Post, Australia Post and 400 more carriers.' })
       : emptyHTML({ glyph: I.archive, title: 'No delivered parcels yet', text: 'Delivered parcels move here by themselves a few days after they arrive.' });
-    setView(top + tabs + body, 'orders|' + S.ordersTab);
+    setView(top + `<div class="ord"><div class="ord-main">${tabs + body}</div>${side}</div>`, 'orders|' + S.ordersTab);
     if (S.trackVal) detectInto($('#track-in'), $('#track-det'));
   }
 
@@ -663,7 +747,7 @@
   function tg(k, on) { return `<button class="tg${on ? ' on' : ''}" data-set="${k}" role="switch" aria-checked="${!!on}"><i></i></button>`; }
   function renderSettings() {
     const st = S.settings, web = WEB();
-    setView(pageHead('Settings', web ? 'How Drop looks, and your data. Everything stays in this browser.' : 'Notifications, how often Drop checks, how it looks, and your data. Everything stays on this computer.') + `
+    const html = `
       ${web ? '' : `<div class="set-card"><h3>Notifications</h3>
         <div class="set"><div><b>Price drops</b><span>When a saved item gets cheaper.</span></div>${tg('notifyDrops', st.notifyDrops)}</div>
         <div class="set"><div><b>Back in stock</b><span>When a sold-out item you saved is available again.</span></div>${tg('notifyStock', st.notifyStock)}</div>
@@ -677,9 +761,9 @@
       <div class="set-card"><h3>Prices</h3>
         <div class="set"><div><b>Currency</b><span>${S.rates ? `Every price is converted at the European Central Bank's rate of ${esc(S.rates.date)}. Stores still charge in their own currency.` : "Exchange rates have not arrived yet, so prices show in each store's own currency."}</span></div><button class="btn" data-curpick>${esc((S.settings.currency || 'auto') === 'store' ? "Store's own" : CU.nameOf(wantCur()) + ' (' + wantCur() + ')')}</button></div></div>
       <div class="set-card"><h3>Appearance</h3>
-        <div class="set"><div><b>Theme</b><span>Light, dark, or follow your ${web ? 'device' : 'computer'}.</span></div><div class="seg">${[['system', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(([k, n]) => `<button class="seg-b${S.appearance === k ? ' on' : ''}" data-appear="${k}">${n}</button>`).join('')}</div></div>
+        <div class="set col"><div><b>Theme</b><span>Light, dark, or follow your ${web ? 'device' : 'computer'}.</span></div><div class="themes">${[['system', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(([k, n]) => `<button class="theme t-${k}${S.appearance === k ? ' on' : ''}" data-appear="${k}"><span class="tp"><i></i><i></i><i></i></span><b>${n}</b></button>`).join('')}</div></div>
         <div class="set"><div><b>Accent</b><span>Tints the small highlights: the selected screen, switches, stock and price drops.</span></div><div class="swatches">${ACCENTS.map(([n, c]) => `<button class="sw${S.accent === c ? ' on' : ''}" data-accent="${c}" title="${n}" style="--c:${c}"></button>`).join('')}</div></div>
-        <div class="set"><div><b>Motion</b><span>A small spring when you press things, a livelier one, or none.</span></div><div class="seg">${[['calm', 'Calm'], ['jelly', 'Jelly'], ['off', 'Off']].map(([k, n]) => `<button class="seg-b${S.motion === k ? ' on' : ''}" data-motion="${k}">${n}</button>`).join('')}</div></div></div>
+        <div class="set"><div><b>Motion</b><span>Colour that flows into buttons, cards that lift and screens that glide, with a small spring when you press. Jelly is livelier; Off keeps everything still.</span></div><div class="seg">${[['calm', 'Calm'], ['jelly', 'Jelly'], ['off', 'Off']].map(([k, n]) => `<button class="seg-b${S.motion === k ? ' on' : ''}" data-motion="${k}">${n}</button>`).join('')}</div></div></div>
       ${web ? '' : `<div class="set-card"><h3>General</h3>
         <div class="set"><div><b>Open at login</b><span>Drop starts quietly so prices and parcels stay fresh.</span></div>${tg('loginItem', st.loginItem)}</div></div>`}
       <div class="set-card"><h3>Your data</h3>
@@ -692,7 +776,12 @@
         ${web ? `<div class="set"><div><b>Drop on the web</b><span>The Mac and Windows app also checks prices in the background, finds your orders by itself and opens every other store.</span></div><button class="btn btn-solid" data-web-dl>Get the app</button></div>` : `<div class="set"><div><b>Drop ${esc(S.info.version || '')}</b><span id="upd-line">Updates download in the background and install when you restart.</span></div><button class="btn" data-upd-check>${I.reload}Check for updates</button></div>`}
         <div class="set"><div><b>What's new</b><span>See what changed in Drop ${esc(WHATS_NEW.version)}.</span></div><button class="btn" data-whatsnew>${I.spark}What's new</button></div>
         <div class="set"><div><b>Welcome tour</b><span>The quick tour from your first visit.</span></div><button class="btn" data-welcome>${I.gift}Play again</button></div>
-        <div class="set"><div><b>Privacy</b><span>No account, no tracking, no servers. Drop only talks to the stores and carriers you open${web ? '' : ', plus GitHub to check for updates'}.</span></div></div></div>`, 'settings');
+        <div class="set"><div><b>Privacy</b><span>No account, no tracking, no servers. Drop only talks to the stores and carriers you open${web ? '' : ', plus GitHub to check for updates'}, and fetches the day's exchange rates once.</span></div></div></div>`;
+    // 1.6: a sticky index of the sections on the left, the cards on the right
+    const secs = [];
+    const cards = html.replace(/<div class="set-card"><h3>([^<]+)<\/h3>/g, (m, t) => { const id = 'sc-' + t.toLowerCase().replace(/[^a-z]+/g, '-'); secs.push([id, t]); return `<div class="set-card" id="${id}"><h3>${t}</h3>`; });
+    setView(pageHead('Settings', web ? 'How Drop looks, and your data. Everything stays in this browser.' : 'Notifications, how often Drop checks, how it looks, and your data. Everything stays on this computer.', '', 'Preferences')
+      + `<div class="setw"><nav class="set-nav">${secs.map(([id, t], i) => `<button data-setjump="${id}"><em>${String(i + 1).padStart(2, '0')}</em>${esc(t)}</button>`).join('')}</nav><div class="set-main">${cards}</div></div>`, 'settings');
   }
 
   // ---------- sheets (order details) ----------
@@ -703,7 +792,7 @@
     const sh = $('#sheet'), back = $('#sheet-back'); sheetTok++;
     const groups = {}; for (const c of S.carriers) (groups[c.region] = groups[c.region] || []).push(c);
     const [k, v] = etaLine(o);
-    sh.innerHTML = `<div class="sh-hero"><button class="ibtn sh-close" data-sclose>${I.x}</button>${o.host ? logoHTML(o.host, o.shop, 'xl') : `<span class="logo-t glyph xl">${I.box}</span>`}<div><div class="eye">${esc(o.shop || 'Parcel')}</div><h3>${esc(o.name)}</h3><div class="pub">${esc(k)}: <b>${esc(v)}</b></div></div></div>
+    sh.innerHTML = `<div class="sh-hero"><button class="ibtn sh-close" data-sclose>${I.x}</button><div class="sh-id">${o.host ? logoHTML(o.host, o.shop, 'xl') : `<span class="logo-t glyph xl">${I.box}</span>`}<div><div class="eye">${esc(o.shop || 'Parcel')}${o.carrierName ? ' · ' + esc(o.carrierName) : ''}</div><h3>${esc(o.name)}</h3></div></div><div class="sh-eta"><small>${esc(k)}</small><b>${esc(v)}</b><span class="pill ${o.status === 'delivered' ? 'ok' : o.status === 'out' ? 'hot' : 'go'}">${esc(o.statusText || STEPS[o.step || 0])}</span></div></div>
       <div class="sh-body">${timelineHTML(o)}
         <div class="facts">${o.number ? `<div class="fact wide"><span>Tracking number</span><span class="mono">${esc(o.number)}</span></div>` : ''}${o.orderNo ? `<div class="fact"><span>Order</span><span>${esc(o.orderNo)}</span></div>` : ''}<div class="fact"><span>Added</span><span>${day(o.added)}</span></div>${o.checked ? `<div class="fact"><span>Last checked</span><span>${ago(o.checked)}</span></div>` : ''}</div>
         ${o.items && o.items.length ? `<h4>In this order</h4><div class="oitems">${o.items.map(it => `<div class="oitem">${productImg(it.image || pictureFor(it.name), it.name, o.host || hostOf(o.url || ''), o.shop)}<span>${esc(it.name)}${it.qty > 1 ? ` <em>x${it.qty}</em>` : ''}</span></div>`).join('')}</div>` : ''}
@@ -720,21 +809,21 @@
   function closeSheet() {
     const sh = $('#sheet'), back = $('#sheet-back'); if (sh.hidden) return;
     sh.classList.remove('on'); back.classList.remove('on'); const tok = ++sheetTok;
-    setTimeout(() => { if (tok !== sheetTok) return; sh.hidden = true; back.hidden = true; sh.innerHTML = ''; syncBrowser(); }, 0);
+    setTimeout(() => { if (tok !== sheetTok) return; sh.hidden = true; back.hidden = true; sh.innerHTML = ''; syncBrowser(); }, outMs(420));
   }
 
   // ---------- dialogs ----------
-  let dlgDone = null;
+  let dlgDone = null, dlgTok = 0;
   function dialog({ ic = 'var(--accent)', icon = I.bag, title, lead = '', body = '', buttons = [{ label: 'OK', cls: 'btn-solid', value: true }], wide = false, input = null }) {
     if (dlgDone) dlgDone(null);
-    const d = $('#dlg');
+    const d = $('#dlg'); dlgTok++; d.classList.remove('out');
     d.innerHTML = `<div class="dlg${wide ? ' wide' : ''}" role="dialog" aria-modal="true" style="--ic:${ic}"><div class="dlg-ic">${icon}</div><h2>${title}</h2>${lead ? `<p class="lead">${lead}</p>` : ''}${body}${input ? `<label class="field dlg-in"><input id="dlg-in" placeholder="${esc(input.placeholder || '')}" value="${esc(input.value || '')}" maxlength="40"></label>` : ''}<div class="dlg-acts">${buttons.map((b, i) => `<button class="btn big ${b.cls || ''}" data-dlg="${i}">${b.label}</button>`).join('')}</div></div>`;
     d.hidden = false; syncBrowser();
     setTimeout(() => { const f = $('#dlg-in') || $('.dlg-acts .btn:last-child', d); if (f) f.focus(); }, 40);
     return new Promise((resolve) => {
-      dlgDone = (v) => { dlgDone = null; d.hidden = true; d.innerHTML = ''; syncBrowser(); resolve(v); };
-      d.onclick = (e) => { const b = e.target.closest('[data-dlg]'); if (b) { const v = buttons[+b.dataset.dlg].value; dlgDone(v === 'input' ? ($('#dlg-in').value || '').trim() : v); } else if (e.target === d) dlgDone(null); };
-      d.onkeydown = (e) => { if (e.key === 'Enter' && input) { e.preventDefault(); dlgDone(($('#dlg-in').value || '').trim()); } if (e.key === 'Escape') dlgDone(null); };
+      dlgDone = (v) => { dlgDone = null; const tk = ++dlgTok; d.classList.add('out'); resolve(v); setTimeout(() => { if (tk !== dlgTok) return; d.hidden = true; d.innerHTML = ''; d.classList.remove('out'); syncBrowser(); }, outMs(200)); };
+      d.onclick = (e) => { if (!dlgDone) return; const b = e.target.closest('[data-dlg]'); if (b) { const v = buttons[+b.dataset.dlg].value; dlgDone(v === 'input' ? ($('#dlg-in').value || '').trim() : v); } else if (e.target === d) dlgDone(null); };
+      d.onkeydown = (e) => { if (!dlgDone) return; if (e.key === 'Enter' && input) { e.preventDefault(); dlgDone(($('#dlg-in').value || '').trim()); } if (e.key === 'Escape') dlgDone(null); };
     });
   }
   async function newCollection() {
@@ -746,10 +835,13 @@
 
   // ---------- the intro: a simple first-run welcome and What's new, one overlay ----------
   // WHATS_NEW holds ONLY this version's changes. Rewrite it with every release.
-  const WHATS_NEW = { version: '1.5', lead: 'Your currency. A new look.', items: [
-    ['#0f8a63', I.globe, 'Every price in your currency', 'Pick a currency in Settings, or from any product price, and every price in Drop is shown in it, converted at the day\'s rate. Stores still charge in their own.'],
-    ['#a8844c', I.star, 'A quieter, finer Drop', 'Warm paper or deep ink, a serif for headings, hairline edges and portrait product pictures. Every screen was redrawn.'],
-    ['#5c5a55', I.down, 'Price drops stay honest', 'Drops are still measured in the store\'s own currency, so a moving exchange rate never looks like a sale.'],
+  const WHATS_NEW = { version: '1.6', lead: 'A whole new Drop.', sub: 'Every screen was rebuilt from the ground up, and every price now shows in your currency.', items: [
+    ['#0f8a63', I.home, 'Discover, like a magazine', 'A featured piece up top, your parcels and price drops side by side, a shelf of stores and a feed of large and small tiles.'],
+    ['#a8844c', I.search, 'A new way around', 'Sections across the top, and one search for products, stores and tracking numbers that opens with Cmd K (Ctrl K on Windows).'],
+    ['#2f55c9', I.stores, 'Stores and products, redrawn', 'Store pages open on a banner with their pieces, products get a large gallery and a buy panel that stays in view.'],
+    ['#b8456b', I.truck, 'Saved and Orders, reorganised', 'Your wishlist at a glance with price charts on every piece, and parcels as tickets with a tracking desk beside them.'],
+    ['#6a4fc4', I.spark, 'Everything moves', 'Buttons fill with colour from where your pointer comes in, cards lift, pictures lean in, and every screen, panel and dialog glides in. Settings, Motion turns it down.'],
+    ['#5c5a55', I.globe, 'Every price in your currency', 'Pick a currency in Settings or from any price. Drops are still measured in the store\'s own currency, so a moving rate never looks like a sale.'],
   ] };
   function intro(kind = 'welcome') {
     const el = $('#intro');
@@ -760,18 +852,18 @@
       ['#7c5cff', I.truck, 'Parcels that arrive', `${WEB() ? 'Paste any tracking number and Drop finds the carrier.' : 'Orders find their way in by themselves. Paste any tracking number too.'}`],
     ];
     el.innerHTML = `<div class="in-stage">
-        <div class="in-bag"><svg viewBox="0 0 64 64"><use href="#drop-mark"/></svg></div>
-        <div class="in-eye">${wn ? `What's new in Drop ${esc(WHATS_NEW.version)}` : 'Welcome to Drop'}</div>
-        <h1 class="in-title">${wn ? esc(WHATS_NEW.lead) : 'Every store. Every parcel.'}</h1>
-        ${wn ? '' : '<p class="in-lead">Shop hundreds of stores in one place, save anything and watch its price, and track every parcel.</p>'}
-        <div class="in-cards">${items.map(([c, ic, t, d], i) => `<div class="in-card" style="--c:${c};--i:${i}"><span>${ic}</span><b>${t}</b><p>${d}</p></div>`).join('')}</div>
-        <button class="btn btn-solid big in-go" data-intro-done>${wn ? "Let's go" : 'Start shopping'}${I.fwd}</button>
-        <div class="in-fine">${wn ? '' : `No account. Nothing leaves this ${WEB() ? 'browser' : 'computer'} except what you open.`}</div>
+        <div class="in-side"><div class="in-bag"><svg viewBox="0 0 64 64"><use href="#drop-mark"/></svg></div>
+          <div class="in-eye">${wn ? `What's new in Drop ${esc(WHATS_NEW.version)}` : 'Welcome to Drop'}</div>
+          <h1 class="in-title">${wn ? esc(WHATS_NEW.lead) : 'Every store. Every parcel.'}</h1>
+          <p class="in-lead">${wn ? esc(WHATS_NEW.sub) : 'Shop hundreds of stores in one place, save anything and watch its price, and track every parcel.'}</p>
+          <div class="in-fine">${wn ? `Version ${esc(WHATS_NEW.version)}. Every feature you had is still here, in a new place.` : `No account. Nothing leaves this ${WEB() ? 'browser' : 'computer'} except what you open.`}</div></div>
+        <div class="in-main"><div class="in-cards">${items.map(([c, ic, t, d], i) => `<div class="in-card" style="--c:${c};--i:${i}"><em>${String(i + 1).padStart(2, '0')}</em><div><b>${t}</b><p>${d}</p></div><span>${ic}</span></div>`).join('')}</div>
+          <button class="btn btn-solid big in-go" data-intro-done>${wn ? "Let's go" : 'Start shopping'}${I.fwd}</button></div>
       </div>`;
     el.hidden = false; el.className = 'intro ' + kind; syncBrowser();
     requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('play')));
     setTimeout(() => kick($('.in-bag', el), 0.6, 0.4), S.motion === 'off' ? 0 : 260);
-    return new Promise(res => { el.onclick = (e) => { if (e.target.closest('[data-intro-done]')) { el.classList.add('out'); setTimeout(() => { el.hidden = true; el.innerHTML = ''; el.className = 'intro'; syncBrowser(); res(); }, 0); } }; });
+    return new Promise(res => { el.onclick = (e) => { if (e.target.closest('[data-intro-done]')) { el.onclick = null; el.classList.add('out'); setTimeout(() => { el.hidden = true; el.innerHTML = ''; el.className = 'intro'; syncBrowser(); res(); }, outMs(320)); } }; });
   }
 
   // ---------- toasts ----------
@@ -781,7 +873,7 @@
     t.innerHTML = `<span class="t-orb">${kind === 'bad' ? I.x : kind === 'info' ? I.spark : I.check}</span><span>${esc(msg)}</span>${goTo ? `<button class="lnk" data-go="${esc(goTo)}">View</button>` : ''}`;
     const box = $('#toasts');
     box.appendChild(t); while (box.children.length > 3) box.firstElementChild.remove();
-    setTimeout(() => t.remove(), kind === 'bad' ? 6000 : 3800);
+    setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), outMs(320)); }, kind === 'bad' ? 6000 : 3800);
   }
 
   // ---------- tracking box (Orders) ----------
@@ -806,9 +898,11 @@
   // ---------- clicks ----------
   document.addEventListener('click', async (e) => {
     const t = e.target.closest('button, [data-open-url], [data-store], [data-tab], [data-oid].compact, [data-sopen-saved], .nav-btn');
-    if (!t || t.closest('#dlg') || t.closest('#intro')) return;
+    if (!t || t.closest('#dlg') || t.closest('#intro') || t.closest('#cmd')) return;
     const d = t.dataset;
     if (t.matches('.nav-btn')) { go(d.view); return; }
+    if ('cmd' in d) { openCmd(); return; }
+    if (d.setjump) { const el = document.getElementById(d.setjump); if (el) el.scrollIntoView({ block: 'start' }); return; }
     if (d.go) { go(d.go); return; }
     if ('back' in d) { back(); return; }
     if (d.pp) { openProduct(d.pp); return; }
@@ -927,19 +1021,43 @@
   document.addEventListener('error', (e) => { const t = e.target; if (t && t.tagName === 'IMG' && t.hasAttribute('data-drop-img')) { const l = t.closest('.logo-t'); if (l) l.classList.remove('on'); t.remove(); } }, true);
 
   // ---------- the top search: products everywhere, a store address, or a tracking number ----------
-  const qEl = $('#q');
+  // 1.6: it opens as a command panel over the screen (Cmd K, or the search in the masthead)
+  const qEl = $('#q'), cmd = $('#cmd');
+  function cmdBody() {
+    const follows = S.favs.map(storeOf).filter(Boolean).slice(0, 6);
+    const recent = (S.recentQ || []).slice(0, 4);
+    return `${recent.length ? `<div class="cmd-sec"><div class="eye">Recent searches</div>${recent.map(q => `<button class="cmd-o" data-cmdq="${esc(q)}">${I.search}<span>${esc(q)}</span></button>`).join('')}</div>` : ''}
+      <div class="cmd-sec"><div class="eye">Browse</div><div class="cmd-cats">${FEED_CATS.slice(1, 8).map(([id, n]) => `<button class="chip" data-cmdcat="${id}">${esc(n)}</button>`).join('')}</div></div>
+      ${follows.length ? `<div class="cmd-sec"><div class="eye">Your stores</div><div class="cmd-cats">${follows.map(s => `<button class="chip" data-store="${esc(s.domain)}">${logoHTML(s.domain, s.name, 'xs')}${esc(s.name)}</button>`).join('')}</div></div>` : ''}
+      <div class="cmd-sec tips"><div class="eye">Also works</div><div class="cmd-tip">${I.box}<span>Paste a tracking number to follow the parcel</span></div><div class="cmd-tip">${I.globe}<span>Type a store address, like allbirds.com, to open it</span></div></div>`;
+  }
+  let cmdTok = 0;
+  function openCmd() { cmdTok++; cmd.classList.remove('out'); if (!cmd.hidden) { qEl.focus(); qEl.select(); return; } $('#cmd-body').innerHTML = cmdBody(); hydrate(cmd); cmd.hidden = false; syncBrowser(); qEl.focus(); qEl.select(); }
+  function closeCmd() { if (cmd.hidden || cmd.classList.contains('out')) return; const tk = ++cmdTok; qEl.blur(); cmd.classList.add('out'); setTimeout(() => { if (tk !== cmdTok) return; cmd.hidden = true; cmd.classList.remove('out'); syncBrowser(); }, outMs(200)); }
+  $('#q-trig').addEventListener('click', openCmd);
+  cmd.addEventListener('click', (e) => {
+    if (e.target === cmd) { closeCmd(); return; }
+    const b = e.target.closest('[data-cmdq], [data-cmdcat], [data-store]'); if (!b) return;
+    e.stopPropagation();
+    if (b.dataset.cmdq) { qEl.value = b.dataset.cmdq; $('#search-f').requestSubmit(); return; }
+    closeCmd();
+    if (b.dataset.cmdcat != null) { go('home'); setFeedCat(b.dataset.cmdcat); return; }
+    openNativeStore(b.dataset.store);
+  });
   $('#search-f').addEventListener('submit', async (e) => {
     e.preventDefault();
     const v = qEl.value.trim(); if (!v) return;
+    closeCmd();
     const f = await G.parse(v).catch(() => null);
     if (f) { qEl.value = ''; trackInput(v); return; }
     if (/^(https?:\/\/)?[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}(\/\S*)?$/i.test(v)) { qEl.value = ''; const s = S.stores.find(x => x.domain === v.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '')); if (s && s.shopify) openNativeStore(s.domain); else openURL(v); return; }
+    S.recentQ = [v, ...(S.recentQ || []).filter(x => x.toLowerCase() !== v.toLowerCase())].slice(0, 6); store.set('drop-recent-q', S.recentQ);
     S.searchQ = v; S.searchStores = S.searchStores || defaultSearchStores(); if (S.view !== 'search') push('search'); render(); qEl.blur();
   });
   $('#clear').addEventListener('click', (e) => { e.preventDefault(); qEl.value = ''; $('#clear').hidden = true; qEl.focus(); });
   qEl.addEventListener('input', () => { $('#clear').hidden = !qEl.value; });
   function keys(k) {
-    if (k === 'k') { qEl.focus(); qEl.select(); return true; }
+    if (k === 'k') { openCmd(); return true; }
     if (WEB()) return false;
     if (k === 't') { go('shop'); setTimeout(() => { const a = $('#addr'); if (a) { a.value = ''; a.dataset.newtab = '1'; a.focus(); } }, 30); return true; }
     if (k === 'l') { if (S.view !== 'shop') go('shop'); setTimeout(() => { const a = $('#addr'); if (a) { a.focus(); a.select(); } }, 30); return true; }
@@ -954,7 +1072,7 @@
     return false;
   }
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { if (!$('#sheet').hidden) closeSheet(); else if (S.hist.length && !/INPUT|SELECT|TEXTAREA/.test((document.activeElement || {}).tagName || '')) back(); return; }
+    if (e.key === 'Escape') { if (!cmd.hidden) closeCmd(); else if (!$('#sheet').hidden) closeSheet(); else if (S.hist.length && !/INPUT|SELECT|TEXTAREA/.test((document.activeElement || {}).tagName || '')) back(); return; }
     const mod = isMac() ? e.metaKey : e.ctrlKey;
     if (mod && !e.altKey && keys(e.key.toLowerCase(), e.shiftKey)) e.preventDefault();
   });
@@ -981,8 +1099,10 @@
     const card = $('#self-card'), btn = $('#self-btn'), alt = $('#self-alt');
     const v = String(u.latest || '').replace(/^v/, ''), s = u.status;
     const show = ['available', 'downloading', 'unpacking', 'ready'].includes(s) || (s === 'error' && !card.hidden);
+    const was = card.hidden;
     if (show && card.hidden) card.hidden = false;
     if (!show && s !== 'installing') card.hidden = true;
+    if (was !== card.hidden) requestAnimationFrame(syncBrowser);
     const pct = s === 'ready' || s === 'unpacking' ? 100 : s === 'downloading' ? (u.progress || 0) : 0;
     card.classList.toggle('calm', s === 'available' || s === 'error' || s === 'ready');
     $('#self-fill').style.transform = `scaleX(${pct / 100})`;
@@ -991,7 +1111,7 @@
       available: ['New version', `Drop ${v}`, 'Ready to download in the background.', 'Download', ''],
       downloading: ['Downloading', `Drop ${v}`, u.size ? `${fmtBytes(u.bytes || 0)} of ${fmtBytes(u.size)}${u.speed ? ' · ' + fmtBytes(u.speed) + '/s' : ''}` : 'Starting the download', '', 'Cancel'],
       unpacking: ['Almost there', `Checking ${v}`, 'Unpacking and verifying the download.', '', ''],
-      ready: ['Ready to install', `Drop ${v}`, 'Restart to switch. Your tabs, carts and sign-ins stay.', 'Restart to update', ''],
+      ready: ['Ready to install', `Drop ${v} is here`, 'Restart to switch. Your tabs, carts and sign-ins stay.', 'Restart to update', ''],
       installing: ['Updating', 'Restarting Drop', '', '', ''],
       error: ['Update paused', 'The update hit a snag', u.error ? String(u.error).slice(0, 90) : 'Try again in a moment.', 'Try again', ''],
     }[s];
@@ -1014,6 +1134,7 @@
   // ---------- boot ----------
   (async () => {
     S.info = await G.info();
+    S.recentQ = store.get('drop-recent-q', []);
     document.body.classList.add(S.info.web ? 'web' : isMac() ? 'mac' : 'win');
     $('#kbd').textContent = isMac() ? '⌘K' : 'Ctrl K';
     if (S.info.web) { const n = $('#nav-shop'); if (n) n.hidden = true; }
