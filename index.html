@@ -16,12 +16,13 @@
   <meta property="og:description" content="Drop on the web: shop hundreds of stores in one place, save anything and watch its price, and track every parcel. No account, nothing to install.">
   <meta property="og:url" content="https://drop.getlumen.info/">
   <meta property="og:image" content="https://drop.getlumen.info/og.jpg">
-  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Drop","url":"https://drop.getlumen.info/","description":"Shop hundreds of stores in one place, save anything and watch its price, and track every parcel."},{"@type":"SoftwareApplication","name":"Drop","applicationCategory":"ShoppingApplication","operatingSystem":"macOS, Windows, Web","softwareVersion":"1.7.2","url":"https://drop.getlumen.info/","image":"https://drop.getlumen.info/og.jpg","downloadUrl":"https://github.com/mabdulhadi0208-afk/mabdulhadi0208-afk-cart/releases/latest","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}]}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Drop","url":"https://drop.getlumen.info/","description":"Shop hundreds of stores in one place, save anything and watch its price, and track every parcel."},{"@type":"SoftwareApplication","name":"Drop","applicationCategory":"ShoppingApplication","operatingSystem":"macOS, Windows, Web","softwareVersion":"1.7.3","url":"https://drop.getlumen.info/","image":"https://drop.getlumen.info/og.jpg","downloadUrl":"https://github.com/mabdulhadi0208-afk/mabdulhadi0208-afk-cart/releases/latest","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}]}</script>
   <meta name="twitter:card" content="summary_large_image">
   <link rel="preload" href="fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="app.css">
   <link rel="stylesheet" href="web.css">
+  <link rel="stylesheet" href="account.css">
 </head>
 <body class="web">
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -44,9 +45,9 @@
         <button class="nav-btn active" data-view="home"><i class="ni"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></svg></i><span>Discover</span></button>
         <button class="nav-btn" data-view="stores"><i class="ni"><svg viewBox="0 0 24 24"><path d="M4 9.5L5.6 4.5h12.8L20 9.5"/><path d="M4 9.5a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0"/><path d="M5.5 12v7.5h13V12"/></svg></i><span>Stores</span></button>
         <button class="nav-btn" data-view="shop" id="nav-shop"><i class="ni"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.3 2.4 3.4 5.2 3.4 8.5s-1.1 6.1-3.4 8.5c-2.3-2.4-3.4-5.2-3.4-8.5s1.1-6.1 3.4-8.5z"/></svg></i><span>Browser</span><b class="badge" id="badge-shop"></b></button>
-        <button class="nav-btn ic" data-view="saved" title="Saved"><i class="ni"><svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg></i><span>Saved</span><b class="badge" id="badge-saved"></b></button>
-        <button class="nav-btn ic" data-view="orders" title="Orders"><i class="ni"><svg viewBox="0 0 24 24"><path d="M3 6.5h11v9.5H3z"/><path d="M14 9.5h3.6L21 13v3h-7z"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/></svg></i><span>Orders</span><b class="badge live" id="badge-orders"></b></button>
-        <button class="nav-btn ic" data-view="settings" title="Settings"><i class="ni"><svg viewBox="0 0 24 24"><path d="M5 7h9M18 7h1M5 12h2M11 12h8M5 17h7M16 17h3"/><circle cx="16" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="14" cy="17" r="2"/></svg></i><span>Settings</span></button>
+        <button class="nav-btn ic" data-view="saved" title="Saved" aria-label="Saved"><i class="ni"><svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg></i><span>Saved</span><b class="badge" id="badge-saved"></b></button>
+        <button class="nav-btn ic" data-view="orders" title="Orders" aria-label="Orders"><i class="ni"><svg viewBox="0 0 24 24"><path d="M3 6.5h11v9.5H3z"/><path d="M14 9.5h3.6L21 13v3h-7z"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/></svg></i><span>Orders</span><b class="badge live" id="badge-orders"></b></button>
+        <button class="nav-btn ic" data-view="settings" title="Settings" aria-label="Settings"><i class="ni"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></i><span>Settings</span></button>
       </nav>
       <button class="q-trig" id="q-trig" type="button" title="Search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg><span>Search products, stores, parcels</span><kbd id="kbd"></kbd></button>
       <div class="top-r" id="top-r"></div>
@@ -70,10 +71,10 @@
         <svg class="s-ic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg>
         <input id="q" type="text" placeholder="Search products, stores, or paste a tracking number" autocomplete="off" spellcheck="false">
         <button type="button" class="clear" id="clear" title="Clear" hidden><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
-        <kbd>esc</kbd>
+        <kbd>Esc</kbd>
       </form>
       <div class="cmd-body" id="cmd-body"></div>
-      <div class="cmd-foot"><span id="side-foot">Ready</span><span class="sp"></span><span class="cmd-keys"><kbd>return</kbd> to search</span></div>
+      <div class="cmd-foot"><span id="side-foot">Ready</span><span class="sp"></span><span class="cmd-keys"><kbd id="cmd-enter">Enter</kbd> to search</span></div>
     </div>
   </div>
 
@@ -93,9 +94,12 @@
   <script src="taste.js"></script>
   <script src="search.js"></script>
   <script src="data.js"></script>
+  <script src="sync.js"></script>
   <script src="shim.js"></script>
+  <script src="sync-web.js"></script>
   <script src="jelly.js"></script>
   <script src="uisounds.js"></script>
+  <script src="account.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
