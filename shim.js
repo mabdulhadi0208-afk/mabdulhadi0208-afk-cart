@@ -22,7 +22,10 @@
   // a store that refuses other sites (a redirect without CORS, a firewall) is skipped for a day
   const blocked = ls.get('blocked', {});
   const skip = new Set((window.DROP_SKIP || []).map(d => new URL(SH.baseOf(d)).hostname));
+  // 1.7.1: stores that redirect (scripts/web/redirect-hosts.json) are asked at the address they redirect to
+  const redirect = new Map(Object.entries(window.DROP_REDIRECT || {}).map(([d, to]) => [SH.baseOf(d), to]));
   async function fetchJSON(url, ms = 9000) {
+    for (const [from, to] of redirect) if (url.startsWith(from + '/')) { url = to + url.slice(from.length); break; }
     const host = new URL(url).hostname;
     if (skip.has(host)) return { status: 403, json: null };
     if (blocked[host] && Date.now() - blocked[host] < 864e5) return { status: 403, json: null };
@@ -38,6 +41,7 @@
   }
   const shop = SH.createClient({ fetchJSON, cache, storeOf: (d) => ST.STORES.find(s => s.domain === d), suggest: false });
   const shopifyStore = (d) => ST.STORES.find(s => s.domain === d && s.shopify);
+  let webSearch = null;
   const open = (u) => { if (/^https?:\/\//i.test(String(u))) window.open(String(u), '_blank', 'noopener'); };
   const today = () => new Date().toISOString().slice(0, 10);
   const favs = () => ls.get('favorites', []);
@@ -123,10 +127,16 @@
     shopStore: async (domain, page = 1) => { if (!shopifyStore(domain)) throw new Error('Not a Shopify store'); const items = await shop.products(domain, Math.max(1, page | 0), 30); return { items: items || [], more: !!(items && items.length >= 30), failed: !items }; },
     shopProduct: async (domain, handle) => (shopifyStore(domain) ? shop.product(domain, String(handle || '')) : null),
     shopSearch: async (q, domain) => { q = String(q || '').trim().slice(0, 80); if (!q) return []; if (domain) return shopifyStore(domain) ? shop.storeSearch(domain, q) : []; return shop.search(q, SH.searchOrder(ST.STORES, favs(), 8), 4); },
+    // 1.7.1: search many stores at once, the same way as the app (src/search.js); each store's answer is emitted as it arrives
+    shopSearchAll: async (q, id) => { q = String(q || '').trim().slice(0, 80); if (webSearch) webSearch.cancel(); if (!q) return { total: 0 };
+      const SR = window.DropSearch, P = sets().personalise ? taste.profile() : null;
+      const domains = SR.pickStores(ST.STORES.filter(s => !skip.has(new URL(SH.baseOf(s.domain)).hostname)), q, { favs: favs(), tasteCats: P ? TA.top(P.cats, 3) : [], kindOf: (x) => TA.kindOf({ title: x }).kind, related: TA.related, cats: ST.CATEGORIES, n: 36 });
+      const run = webSearch = SR.fanOut({ q, domains, conc: 6, ask: (d, qq) => shop.storeSearch(d, qq, 10), onStore: (items, info) => emit('search:batch', { id: String(id || ''), items, ...info, done: info.answered >= info.total }) });
+      run.done.then(() => { if (webSearch === run) webSearch = null; }).catch(() => {}); return { total: domains.length, domains }; },
     shopSave: async (p, variant, collection) => { if (!p || !p.handle || !ST.STORES.some(s => s.shopify && SH.baseOf(s.domain) === p.base)) throw new Error('Not a store product'); return saveProduct(SH.toSaved(p, variant), collection || ''); },
     shopBuy: async (base, variant, qty) => { if (!ST.STORES.some(s => s.shopify && SH.baseOf(s.domain) === base)) throw new Error('Not a store'); open(SH.cartURL(base, variant, qty)); return 0; },
     updState: async () => ({ status: 'idle' }), updCheck: nothing, updInstall: nothing, updCancel: nothing, appearance: nothing,
-    onTabs: on('tabs'), onSaved: on('saved'), onOrders: on('orders'), onRecent: on('recent'), onToast: on('toast'), onGoto: on('goto'), onKey: on('key'), onBusy: on('busy'), onUpdater: on('updater'), onRates: on('rates'),
+    onTabs: on('tabs'), onSaved: on('saved'), onOrders: on('orders'), onRecent: on('recent'), onToast: on('toast'), onGoto: on('goto'), onKey: on('key'), onBusy: on('busy'), onUpdater: on('updater'), onRates: on('rates'), onSearch: on('search:batch'),
   };
   // the download popup on the first visit (remembered once closed) and the Download button in the masthead, always there
   const MAC = 'https://github.com/mabdulhadi0208-afk/mabdulhadi0208-afk-cart/releases/latest/download/Drop-mac-arm64.dmg';

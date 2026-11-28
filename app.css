@@ -808,30 +808,37 @@ body[data-view="shop"] .toasts { top: 74px; bottom: auto; flex-direction: column
    flow are small paint-only changes. no will-change (the browser promotes a layer only while a transition runs). No blur, no loops (spinners aside), and
    prefers-reduced-motion or Settings, Motion, Off turns it all down to nothing.
    ===================================================================== */
-:root { --ease: cubic-bezier(.2, .8, .2, 1); --flow-ease: cubic-bezier(.33, .6, .25, 1); --flow-t: .44s; }
+/* 1.7.1 (the owner: "make the flow hover slower so you can see it in action"): the fill grows in over --flow-in and goes
+   back out quicker over --flow-out; labels, icons and key caps flip at about 30% of the fill (--flow-flip-at) over
+   --flow-flip, so text reads against whatever is under it the whole way. */
+:root { --ease: cubic-bezier(.2, .8, .2, 1); --flow-ease: cubic-bezier(.2, .8, .2, 1); --flow-in: .7s; --flow-out: .45s; --flow-flip: .25s; --flow-flip-at: .21s; --flow-t: var(--flow-out); }
 
 /* the flow: a circle of the second colour grows from where the pointer came in, and goes back out where it left
    (app.js sets --fx/--fy on pointerover and pointerout). It sits under the label in the button's own stacking context. */
 .btn, .chip, .seg-b, .nav-btn, .ibtn, .pchip, .q-trig, .backb, .tab, .cmd-o, .cur-o, .set-nav button, .sr-st, .ov, .pc-save, .pp-nav, .num, .qty button {
   position: relative; overflow: hidden; isolation: isolate;
   --flow: color-mix(in srgb, var(--fg) 8%, transparent); --flow-fg: var(--fg);
-  transition: color var(--flow-t) var(--ease), box-shadow var(--flow-t) var(--ease);
+  transition: color var(--flow-flip) var(--ease), box-shadow var(--flow-flip) var(--ease);
 }
 .btn::before, .chip::before, .seg-b::before, .nav-btn::before, .ibtn::before, .pchip::before, .q-trig::before, .backb::before, .tab::before, .cmd-o::before, .cur-o::before, .set-nav button::before, .sr-st::before, .ov::before, .pc-save::before, .pp-nav::before, .num::before, .qty button::before {
-  content: ""; position: absolute; z-index: -1; left: var(--fx, 50%); top: var(--fy, 100%); width: 230%; aspect-ratio: 1; min-width: 110px; border-radius: 50%;
-  background: var(--flow); pointer-events: none; transform: translate(-50%, -50%) scale(0); transition: transform var(--flow-t) var(--flow-ease);
+  /* sized from the button's own box: app.js sets --fd to twice the distance from the pointer to the farthest corner,
+     so the circle just covers the button from wherever it starts; the button clips it (overflow: hidden) */
+  content: ""; position: absolute; z-index: -1; left: var(--fx, 50%); top: var(--fy, 100%); width: var(--fd, 230%); aspect-ratio: 1; border-radius: 50%;
+  background: var(--flow); pointer-events: none; transform: translate(-50%, -50%) scale(0); transition: transform var(--flow-out) var(--flow-ease);
 }
 .btn:hover::before, .chip:hover::before, .seg-b:hover::before, .nav-btn:hover::before, .ibtn:hover::before, .pchip:hover::before, .q-trig:hover::before, .backb:hover::before, .tab:hover::before, .cmd-o:hover::before, .cur-o:hover::before, .set-nav button:hover::before, .sr-st:hover::before, .ov:hover::before, .pc-save:hover::before, .pp-nav:hover::before, .num:hover::before, .qty button:hover::before {
-  transform: translate(-50%, -50%) scale(1);
+  transform: translate(-50%, -50%) scale(1); transition-duration: var(--flow-in);
 }
-.btn:hover, .chip:hover, .seg-b:hover, .nav-btn:hover, .ibtn:hover, .pchip:hover, .q-trig:hover, .backb:hover, .tab:hover, .cmd-o:hover, .cur-o:hover, .set-nav button:hover, .sr-st:hover, .ov:hover, .pc-save:hover, .pp-nav:hover, .num:hover, .qty button:hover { color: var(--flow-fg); }
+.btn:hover, .chip:hover, .seg-b:hover, .nav-btn:hover, .ibtn:hover, .pchip:hover, .q-trig:hover, .backb:hover, .tab:hover, .cmd-o:hover, .cur-o:hover, .set-nav button:hover, .sr-st:hover, .ov:hover, .pc-save:hover, .pp-nav:hover, .num:hover, .qty button:hover { color: var(--flow-fg); transition-delay: var(--flow-flip-at); }
 /* while the view scrolls nothing under the pointer hovers, so scrolling never starts hover animations (app.js) */
 .view.scrolling .view-in { pointer-events: none; }
 /* buttons that float over something keep their own placement */
 .pc-save, .pp-nav, .p-bell, .sh-close { position: absolute; }
-/* the round masthead icons keep their badges unclipped: their fill grows from the centre to exactly their size */
-.nav-btn.ic { overflow: visible; }
-.nav-btn.ic::before { left: 50%; top: 50%; width: 100%; min-width: 0; }
+/* the round masthead icons: their fill grows from the centre to exactly their own circle, and they clip with a small
+   margin (overflow: clip plus overflow-clip-margin) so their count badges still show; 1.7.1 (the Koi giant-disc bug):
+   no flow button paints outside itself any more */
+.nav-btn.ic { overflow: clip; overflow-clip-margin: 8px; }
+.nav-btn.ic::before { left: 50%; top: 50%; width: 100%; }
 /* which colour flows into what */
 .btn { --flow: var(--solid); --flow-fg: var(--on-solid); }
 .btn:hover { box-shadow: inset 0 0 0 1px var(--solid); }
@@ -896,9 +903,9 @@ body[data-view="shop"] .toasts { top: 74px; bottom: auto; flex-direction: column
 .pc-img img, .hero-img img, .st-col img, .p-img img, .mini .p-img img, .pp-thumbs img, .feat .logo-t, .stc .logo-t { transition: transform .7s var(--ease), opacity .4s var(--ease); }
 .pc:hover .pc-img img, .hero-img:hover img, .st-col button:hover img, .pcard:hover .p-img img { transform: scale(1.05); }
 .feat:hover .logo-t, .stc:hover .logo-t { transform: scale(1.06); }
-.pc-save { transition: opacity .3s var(--ease), color var(--flow-t) var(--ease), transform .4s var(--ease); transform: translateY(-4px); }
+.pc-save { transition: opacity .3s var(--ease), color var(--flow-flip) var(--ease), transform .4s var(--ease); transform: translateY(-4px); }
 .pc:hover .pc-save, .pc-save.on, .pc-save:focus-visible { transform: none; }
-.pp-nav { transition: opacity .3s var(--ease), color var(--flow-t) var(--ease), transform .4s var(--ease); }
+.pp-nav { transition: opacity .3s var(--ease), color var(--flow-flip) var(--ease), transform .4s var(--ease); }
 .pp-thumbs button { transition: box-shadow .3s var(--ease), transform .4s var(--ease); }
 .pp-thumbs button:hover { transform: translateY(-2px); }
 .t-x, .pp-nav { transition: opacity .25s var(--ease), color .3s var(--ease); }
@@ -997,8 +1004,12 @@ body[data-motion="off"] *, body[data-motion="off"] *::before, body[data-motion="
    the small new pieces (Undo in toasts, the Saved filter, the shortcut sheet, export and import).
    ===================================================================== */
 :is(.btn, .chip, .seg-b, .nav-btn, .ibtn, .pchip, .q-trig, .backb, .tab, .cmd-o, .cur-o, .set-nav button, .sr-st, .ov, .pc-save, .pp-nav, .num, .qty button):hover :is(em, kbd, small, i:not(.dot)) { color: var(--flow-fg); opacity: 1; }
+/* 1.7.1: the parts inside flip with the label, at the same moment */
+:is(.btn, .chip, .seg-b, .nav-btn, .ibtn, .pchip, .q-trig, .backb, .tab, .cmd-o, .cur-o, .set-nav button, .sr-st, .ov, .pc-save, .pp-nav, .num, .qty button) :is(em, kbd, small, i:not(.dot), svg) { transition: color var(--flow-flip) var(--ease), opacity var(--flow-flip) var(--ease), box-shadow var(--flow-flip) var(--ease); }
+:is(.btn, .chip, .seg-b, .nav-btn, .ibtn, .pchip, .q-trig, .backb, .tab, .cmd-o, .cur-o, .set-nav button, .sr-st, .ov, .pc-save, .pp-nav, .num, .qty button):hover :is(em, kbd, small, i:not(.dot), svg) { transition-delay: var(--flow-flip-at); }
 .q-trig:hover kbd { box-shadow: inset 0 0 0 1px currentColor; }
 .toast .t-act { margin-left: 4px; --flow: var(--on-noir); --flow-fg: var(--noir); color: var(--on-noir); box-shadow: inset 0 0 0 1px var(--noir-line); }
+.toast .t-act:hover { color: var(--flow-fg); }
 .sfind { display: flex; align-items: center; gap: 8px; width: 220px; height: 36px; padding: 0 14px; margin-left: auto; margin-right: 12px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--line2); }
 .sfind svg { width: 15px; height: 15px; flex: none; color: var(--fg3); }
 .sfind input { all: unset; flex: 1; min-width: 0; font: 400 13px/1 var(--font); color: var(--fg); }
@@ -1012,3 +1023,44 @@ body[data-motion="off"] *, body[data-motion="off"] *::before, body[data-motion="
 .kc { display: flex; gap: 5px; flex: none; }
 .kc kbd { min-width: 26px; padding: 4px 8px; border-radius: 6px; font: 500 11.5px/1.2 var(--font); text-align: center; color: var(--fg); background: var(--bg2); box-shadow: inset 0 0 0 1px var(--line2), inset 0 -1px 0 var(--line2); }
 .ibtn.p-bell.on { --flow-fg: #fcfbf8; }
+
+/* =====================================================================
+   1.7.1: search that looks like Drop (the owner: "make drops searches actually look"). An editorial header (the
+   query in the display serif, a live count, a hairline that fills as stores answer), the stores and parcels that
+   match, filter groups and sorting, then the results grid; the stores' own search pages close the page.
+   ===================================================================== */
+.srx-head { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 6px 24px; margin: 34px 0 26px; padding-bottom: 22px; }
+.srx-head > .eye { grid-column: 1 / -1; }
+.srx-q { margin: 0; font: 400 84px/.98 var(--display); letter-spacing: -.025em; overflow-wrap: anywhere; grid-column: 1; }
+.srx-q::before { content: "\201C"; color: var(--fg3); margin-right: .02em; }
+.srx-q::after { content: "\201D"; color: var(--fg3); margin-left: .02em; }
+.srx-count { grid-column: 1; margin: 6px 0 0; font-size: 14px; color: var(--fg2); font-variant-numeric: tabular-nums; }
+.srx-acts { grid-column: 2; grid-row: 2 / span 2; display: flex; gap: 8px; align-self: end; }
+.srx-prog { position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--line); overflow: hidden; }
+.srx-prog i { position: absolute; inset: 0; background: var(--fg); transform-origin: 0 50%; transition: transform .5s var(--ease); }
+.srx-prog.done i { background: var(--line2); }
+.srx-row { display: flex; align-items: center; gap: 18px; margin: 0 0 16px; }
+.srx-row > .eye { flex: none; width: 92px; }
+.srx-stores { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; min-width: 0; }
+.srx-stores .sr-st { flex: none; width: auto; border: 0; border-radius: 999px; padding: 6px 14px 6px 6px; box-shadow: inset 0 0 0 1px var(--line2); }
+.srx-bar { position: sticky; top: 0; z-index: 3; margin: 8px calc(-1 * var(--pad)) 30px; padding: 14px var(--pad); background: var(--bg); border-bottom: 1px solid var(--line); }
+.srx-bar:empty { display: none; }
+.srx-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px 28px; align-items: start; }
+.srx-filters { display: flex; flex-wrap: wrap; gap: 10px 26px; min-width: 0; }
+.srx-fg { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.srx-fg > .eye { margin-right: 4px; }
+.srx-fg .chip { height: 30px; font-size: 12.5px; }
+.srx-fg .lnk { margin-left: 6px; font-size: 12.5px; color: var(--fg2); }
+.srx-sort { display: flex; align-items: center; gap: 10px; }
+.srx-grid { min-height: 200px; }
+.srx-more { display: flex; justify-content: center; margin: 44px 0 0; }
+.srx-more .btn em { margin-left: 8px; font-style: normal; color: var(--fg3); }
+.srx-web { margin-top: 72px; }
+.srx-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; margin-top: 14px; }
+#sr-results .empty .e-acts { flex-wrap: wrap; justify-content: center; }
+.cmd-o small { margin-left: auto; font-size: 11.5px; color: var(--fg3); }
+@media (max-width: 1060px) { .srx-q { font-size: 62px; } .srx-bar { grid-template-columns: minmax(0, 1fr); } }
+/* 1.7.1 interface sounds: the volume and the switch */
+.snd { display: flex; align-items: center; gap: 14px; }
+.snd input[type=range] { width: 120px; accent-color: var(--accent); }
+.snd input[type=range]:disabled { opacity: .4; }

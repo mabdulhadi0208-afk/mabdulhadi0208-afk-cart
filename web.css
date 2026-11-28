@@ -32,7 +32,7 @@ body.web { user-select: auto; }
   .nav { position: fixed; z-index: 30; left: 0; right: 0; bottom: 0; display: flex; height: calc(62px + env(safe-area-inset-bottom)); padding: 0 4px env(safe-area-inset-bottom); background: var(--bg); border-top: 1px solid var(--line); }
   .nav-btn, .nav-btn.ic { order: 0; flex: 1; width: auto; height: 62px; padding: 0; flex-direction: column; justify-content: center; gap: 5px; border-radius: 0; font: 500 9.5px/1 var(--font); letter-spacing: .1em; box-shadow: none; }
   .nav-btn.ic.active { box-shadow: none; }
-  .nav-btn.ic { overflow: hidden; } .nav-btn.ic::before { left: var(--fx, 50%); top: var(--fy, 100%); width: 230%; }
+  .nav-btn.ic { overflow: hidden; } .nav-btn.ic::before { left: var(--fx, 50%); top: var(--fy, 100%); width: var(--fd, 230%); }
   .nav-btn .ni, .nav-btn.ic .ni { display: grid; place-items: center; }
   .nav-btn.ic span { display: block; }
   .nav-btn.active::after, .nav-btn.ic.active::after { display: block; left: 32%; right: 32%; top: 0; bottom: auto; }

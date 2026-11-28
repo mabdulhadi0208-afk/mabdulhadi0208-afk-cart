@@ -135,12 +135,14 @@
   }
   // search without the store's search (the web version: suggest.json does not allow other sites): match words
   function localMatch(items, q) {
-    const words = String(q || '').toLowerCase().split(/\s+/).map(w => w.replace(/[^a-z0-9]/g, '')).filter(w => w.length > 1);
+    // 1.7.1: accents and plurals do not matter ("Lamps" finds "lamp", "cafe" finds "Café")
+    const fold = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const words = fold(q).split(/\s+/).map(w => w.replace(/[^a-z0-9]/g, '')).filter(w => w.length > 1).map(w => (w.length > 4 && /ies$/.test(w) ? w.slice(0, -3) + 'y' : w.length > 3 && /[^s]s$/.test(w) ? w.slice(0, -1) : w));
     if (!words.length) return [];
     const scored = [];
     for (const p of items) {
-      const t = (p.title + ' ' + p.type + ' ' + p.vendor).toLowerCase();
-      let s = 0; for (const w of words) { if (!t.includes(w)) { s = -1; break; } s += p.title.toLowerCase().includes(w) ? 2 : 1; }
+      const t = fold(p.title + ' ' + p.type + ' ' + p.vendor + ' ' + (p.tags || []).join(' '));
+      let s = 0; for (const w of words) { if (!t.includes(w)) { s = -1; break; } s += fold(p.title).includes(w) ? 2 : 1; }
       if (s > 0) scored.push([s, p]);
     }
     return scored.sort((a, b) => b[0] - a[0]).map(x => x[1]);
@@ -188,12 +190,14 @@
     async function isDead(domain) { const e = await cache.get('dead:' + domain); return !!(e && now() - e.t < (e.v === 429 ? TTL.busy : TTL.dead)); }
     const markDead = (domain, status) => cache.set('dead:' + domain, status || 0);
     const ctxOf = async (domain) => { const s = storeOf(domain) || {}; return { domain, base: baseOf(domain), store: s.name || hostOf(domain), cat: s.cat || '', currency: await meta(domain).then(m => m.currency).catch(() => '') }; };
-    async function get(domain, path, ms = 9000) {
+    // keepAlive: a 404 on this path says nothing about the store (1.7.1: a store with search/suggest.json turned off)
+    async function get(domain, path, ms = 9000, keepAlive = false) {
       if (await isDead(domain)) return null;
       let r;
       try { r = await fetchJSON(baseOf(domain) + path, ms); } catch { return undefined; }
       if (!r) return undefined;
       if (r.status === 200 && r.json) return r.json;
+      if (keepAlive && r.status === 404) return null;
       if ([401, 402, 403, 404, 410, 423, 429].includes(r.status) || (r.status === 200 && !r.json)) await markDead(domain, r.status);
       return r.status >= 500 || r.status === 0 ? undefined : null;
     }
@@ -226,11 +230,14 @@
     async function storeSearch(domain, q, limit = 10) {
       q = String(q || '').trim().slice(0, 80); if (!q) return [];
       if (!suggest) return localMatch(await products(domain, 1, 250) || [], q).slice(0, 40);
-      return (await cached(`s:${domain}:${q.toLowerCase()}`, TTL.search, async () => {
-        const j = await get(domain, `/search/suggest.json?q=${encodeURIComponent(q)}&resources[type]=product&resources[limit]=${limit}`, 7000);
+      const r = await cached(`s:${domain}:${q.toLowerCase()}`, TTL.search, async () => {
+        const j = await get(domain, `/search/suggest.json?q=${encodeURIComponent(q)}&resources[type]=product&resources[limit]=${limit}`, 7000, true);
         if (!j) return j === null ? null : undefined;
         return parseSuggest(j, await ctxOf(domain));
-      })) || [];
+      });
+      // 1.7.1: a store without its search (suggest.json off) is searched in its product list instead
+      if (r === null && !(await isDead(domain))) return localMatch(await products(domain, 1, 250) || [], q).slice(0, 40);
+      return r || [];
     }
     // the feed: domains in order (followed stores first), a cursor into that list, a few products from each store
     async function feed({ domains, cursor = 0, want = 24, perStore = 4, limit = 16, batch = 8 }) {
