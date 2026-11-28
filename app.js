@@ -41,6 +41,9 @@
     box: sv('<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/><path d="M8 5.3l8 4.5"/>'),
     truck: sv('<path d="M3 6.5h11v9.5H3z"/><path d="M14 9.5h3.6L21 13v3h-7z"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/>'),
     search: sv('<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/>'),
+    download: sv('<path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/>'),
+    upload: sv('<path d="M12 15.5V4.5M7 9l5-5 5 5M5 19.5h14"/>'),
+    keyboard: sv('<rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M7 10h.01M10.5 10h.01M14 10h.01M17 10h.01M8 14h8"/>'),
     sliders: sv('<path d="M5 7h9M18 7h1M5 12h2M11 12h8M5 17h7M16 17h3"/><circle cx="16" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="14" cy="17" r="2"/>'),
     back: sv('<path d="M14.5 6l-6 6 6 6"/>'), fwd: sv('<path d="M9.5 6l6 6-6 6"/>'),
     reload: sv('<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4.8h-4.8"/>'),
@@ -67,10 +70,10 @@
   const heart = (on) => `<svg viewBox="0 0 24 24" class="hrt${on ? ' on' : ''}"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>`;
 
   // ---------- appearance ----------
-  const ACCENTS = [['Emerald', '#0f8a63'], ['Teal', '#0e7f8c'], ['Sapphire', '#2f55c9'], ['Amethyst', '#6a4fc4'], ['Rose', '#b8456b'], ['Copper', '#b8643a'], ['Champagne', '#a8844c'], ['Graphite', '#5c5a55']];
-  S.accent = store.get('drop-accent', '#0f8a63');
-  function applyAccent(c) { if (!ACCENTS.some(a => a[1] === c)) c = '#0f8a63'; S.accent = c; RS.setProperty('--accent', c); store.set('drop-accent', c); }
-  applyAccent(S.accent);
+  // 1.7: one restrained accent for the whole family (deep emerald), set by the stylesheet so light and dark each get
+  // theirs; an accent picked in an older Drop is dropped
+  function applyAccent() { S.accent = ''; RS.removeProperty('--accent'); store.set('drop-accent', ''); }
+  applyAccent();
   const darkMQ = matchMedia('(prefers-color-scheme: dark)');
   const paintScheme = () => document.documentElement.classList.toggle('dark', S.appearance === 'dark' || (S.appearance !== 'light' && darkMQ.matches));
   S.appearance = store.get('drop-appearance', 'system');
@@ -135,7 +138,7 @@
     host = String(host || '').split('/')[0];
     const n = String(name || host || '?').trim(), ch = (n.match(/[A-Za-z0-9]/) || ['?'])[0].toUpperCase(), h = hue(host || n);
     const src = bundled(host);
-    return `<span class="logo-t ${cls}${src ? ' on' : ''}"${src ? '' : ` data-host="${esc(host)}"`}><b style="background:hsl(${h} 45% 48%)">${esc(ch)}</b>${src ? `<img alt="" src="${src}" loading="lazy" decoding="async" data-drop-img>` : '<img alt="">'}</span>`;
+    return `<span class="logo-t ${cls}${src ? ' on' : ''}"${src ? '' : ` data-host="${esc(host)}"`}><b>${esc(ch)}</b>${src ? `<img alt="" src="${src}" loading="lazy" decoding="async" data-drop-img>` : '<img alt="">'}</span>`;
   }
   const favMem = new Map();
   const favIO = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { favIO.unobserve(e.target); loadFav(e.target); } }), { rootMargin: '200px' }) : null;
@@ -220,7 +223,7 @@
     const p = S.pmap.get(key); if (!p) return;
     const was = S.saved.find(s => skey(s) === key);
     try {
-      if (was) { setSaved(await G.removeSaved(was.id)); toast('Removed from Saved'); }
+      if (was) { await removeSavedUndo(was); }
       else { const v = S.pp && S.pp.p && S.pp.p.key === key ? curVariant() : firstVariant(p); const it = await G.shopSave(p, v ? v.id : null); learn(p, 'save'); S.savedKeys.add(key); setSaved([it, ...S.saved.filter(s => s.id !== it.id)]); toast(`Saved. Drop watches the price${WEB() ? ' each time you open it' : ''}.`, 'ok', 'saved'); }
     } catch (e) { toast(errText(e), 'bad'); }
   }
@@ -735,6 +738,9 @@
   function renderSaved() {
     const cols = [...new Set([...(S.settings.collections || []), ...S.saved.map(s => s.collection).filter(Boolean)])];
     let list = S.savedCol ? S.saved.filter(s => s.collection === S.savedCol) : S.saved;
+    // 1.7: a filter for long wishlists (name, store or collection)
+    const fq = String(S.savedQ || '').trim().toLowerCase();
+    if (fq) list = list.filter(s => [s.name, s.store, s.collection, hostOf(s.url)].join(' ').toLowerCase().includes(fq));
     if (S.savedSort === 'drop') list = [...list].sort((a, b) => ((trend(b) && trend(b).down ? trend(b).pct : -1) - (trend(a) && trend(a).down ? trend(a).pct : -1)));
     else if (S.savedSort === 'price') list = [...list].sort((a, b) => (a.price ?? 1e12) - (b.price ?? 1e12));
     const every = S.settings.priceEveryH === 1 ? 'every hour' : 'every ' + (S.settings.priceEveryH || 6) + ' hours';
@@ -744,9 +750,12 @@
     if (!S.saved.length) { setView(top + emptyHTML({ glyph: I.heart, title: 'Nothing saved yet', text: 'Tap the heart on any product. Drop keeps its price history and tells you when it drops.', acts: `<button class="btn btn-solid big" data-go="home">${I.home}Discover</button>` }), 'saved-empty'); return; }
     const stats = `<div class="stats"><div><b>${S.saved.length}</b><span>${S.saved.length === 1 ? 'piece' : 'pieces'} saved</span></div><div class="${drops.length ? 'hot' : ''}"><b>${drops.length}</b><span>cheaper now</span></div><div><b>${alerts}</b><span>price ${alerts === 1 ? 'alert' : 'alerts'} on</span></div><div><b>${cols.length}</b><span>${cols.length === 1 ? 'collection' : 'collections'}</span></div></div>`;
     const bar = `<div class="tbar"><div class="utabs">${['', ...cols].map(c => `<button class="chip${S.savedCol === c ? ' on' : ''}" data-scol="${esc(c)}">${c ? esc(c) : 'Everything'}<em>${c ? S.saved.filter(s => s.collection === c).length : S.saved.length}</em></button>`).join('')}<button class="chip add" data-newcol>${I.plus}New collection</button></div><span class="sp"></span>
+      <label class="sfind">${I.search}<input id="saved-q" placeholder="Filter saved" value="${esc(S.savedQ || '')}" autocomplete="off" spellcheck="false"></label>
       <div class="seg">${[['recent', 'Recent'], ['drop', 'Biggest drop'], ['price', 'Price']].map(([k, n]) => `<button class="seg-b${S.savedSort === k ? ' on' : ''}" data-ssort="${k}">${n}</button>`).join('')}</div></div>`;
     const rec = S.recent.length && !WEB() ? `<section class="shelf-sec"><div class="sec-h"><span class="eye">From the browser</span><h2>Recently viewed</h2><span class="sp"></span><button class="lnk" data-clear-recent>Clear</button></div><div class="minis">${S.recent.slice(0, 8).map(miniHTML).join('')}</div></section>` : '';
-    setView(top + stats + bar + (list.length ? `<div class="pgrid">${list.map(pcardHTML).join('')}</div>` : emptyHTML({ glyph: I.folder, title: 'This collection is empty', text: 'Use the folder button on a saved item to move it here.' })) + rec, 'saved');
+    setView(top + stats + bar + (list.length ? `<div class="pgrid">${list.map(pcardHTML).join('')}</div>` : fq ? emptyHTML({ glyph: I.search, title: 'Nothing saved matches', text: `No saved piece has "${esc(S.savedQ.trim())}" in its name, store or collection.`, acts: '<button class="btn" data-savedq-clear>Clear the filter</button>' }) : emptyHTML({ glyph: I.folder, title: 'This collection is empty', text: 'Use the folder button on a saved item to move it here.' })) + rec, 'saved');
+    const sq = $('#saved-q');
+    if (sq) { if (S.savedQfocus) { sq.focus(); sq.setSelectionRange(sq.value.length, sq.value.length); } sq.addEventListener('input', () => { S.savedQ = sq.value; S.savedQfocus = true; clearTimeout(S.savedQt); S.savedQt = setTimeout(() => { const y = view.scrollTop; render(); view.scrollTop = y; }, 120); }); sq.addEventListener('blur', () => { S.savedQfocus = false; }); }
   }
 
   // ---------- Orders ----------
@@ -787,12 +796,12 @@
         <div class="set"><div><b>Currency</b><span>${S.rates ? `Every price is converted at the rate of ${esc(S.rates.date)}, from ${S.rates.source === 'ecb' ? "the European Central Bank" : 'ExchangeRate-API'}. Any of ${CU.CODES.length} currencies. Stores still charge in their own currency.` : "Exchange rates have not arrived yet, so prices show in each store's own currency."}</span></div><button class="btn" data-curpick>${esc((S.settings.currency || 'auto') === 'store' ? "Store's own" : CU.nameOf(wantCur()) + ' (' + wantCur() + ')')}</button></div></div>
       <div class="set-card"><h3>Appearance</h3>
         <div class="set col"><div><b>Theme</b><span>Light, dark, or follow your ${web ? 'device' : 'computer'}.</span></div><div class="themes">${[['system', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(([k, n]) => `<button class="theme t-${k}${S.appearance === k ? ' on' : ''}" data-appear="${k}"><span class="tp"><i></i><i></i><i></i></span><b>${n}</b></button>`).join('')}</div></div>
-        <div class="set"><div><b>Accent</b><span>Tints the small highlights: the selected screen, switches, stock and price drops.</span></div><div class="swatches">${ACCENTS.map(([n, c]) => `<button class="sw${S.accent === c ? ' on' : ''}" data-accent="${c}" title="${n}" style="--c:${c}"></button>`).join('')}</div></div>
         <div class="set"><div><b>Motion</b><span>Colour that flows into buttons, cards that lift and screens that glide, with a small spring when you press. Jelly is livelier; Off keeps everything still.</span></div><div class="seg">${[['calm', 'Calm'], ['jelly', 'Jelly'], ['off', 'Off']].map(([k, n]) => `<button class="seg-b${S.motion === k ? ' on' : ''}" data-motion="${k}">${n}</button>`).join('')}</div></div></div>
       ${web ? '' : `<div class="set-card"><h3>General</h3>
         <div class="set"><div><b>Open at login</b><span>Drop starts quietly so prices and parcels stay fresh.</span></div>${tg('loginItem', st.loginItem)}</div></div>`}
       <div class="set-card"><h3>Your data</h3>
         <div class="set"><div><b>What Drop learned</b><span>The kinds of things you look at, so Discover can show you more of them. It never leaves this ${web ? 'browser' : 'computer'}.</span></div><button class="btn btn-ghost" data-clear="taste">${I.trash}Clear what Drop learned</button></div>
+        <div class="set"><div><b>Export and import</b><span>Your saved items, orders, followed stores and settings in one file, to keep or to bring to another ${web ? 'browser' : 'computer'}. Importing adds what is missing and never removes anything.</span></div><div class="acts2"><button class="btn" data-export>${I.download}Export</button><button class="btn" data-import>${I.upload}Import</button></div></div>
         <div class="set"><div><b>Saved items</b><span>${plural(S.saved.length, 'item')} and their price history.</span></div><button class="btn btn-ghost" data-clear="saved">${I.trash}Clear</button></div>
         <div class="set"><div><b>Orders</b><span>${plural(S.orders.length, 'order')} and parcels.</span></div><button class="btn btn-ghost" data-clear="orders">${I.trash}Clear</button></div>
         ${web ? '' : `<div class="set"><div><b>Recently viewed</b><span>Products you looked at.</span></div><button class="btn btn-ghost" data-clear="recent">${I.trash}Clear</button></div>
@@ -801,6 +810,7 @@
       <div class="set-card"><h3>About</h3>
         ${web ? `<div class="set"><div><b>Drop on the web</b><span>The Mac and Windows app also checks prices in the background, finds your orders by itself and opens every other store.</span></div><button class="btn btn-solid" data-web-dl>Get the app</button></div>` : `<div class="set"><div><b>Drop ${esc(S.info.version || '')}</b><span id="upd-line">Updates download in the background and install when you restart.</span></div><button class="btn" data-upd-check>${I.reload}Check for updates</button></div>`}
         <div class="set"><div><b>What's new</b><span>See what changed in Drop ${esc(WHATS_NEW.release || WHATS_NEW.version)}.</span></div><button class="btn" data-whatsnew>${I.spark}What's new</button></div>
+        <div class="set"><div><b>Keyboard shortcuts</b><span>Everything you can do without the mouse. Press ? anywhere to see them.</span></div><button class="btn" data-keys>${I.keyboard}Shortcuts</button></div>
         <div class="set"><div><b>Welcome tour</b><span>The quick tour from your first visit.</span></div><button class="btn" data-welcome>${I.gift}Play again</button></div>
         <div class="set"><div><b>Privacy</b><span>No account, no tracking, no servers. Drop only talks to the stores and carriers you open${web ? '' : ', plus GitHub to check for updates'}, and fetches the day's exchange rates once.</span></div></div></div>`;
     // 1.6: a sticky index of the sections on the left, the cards on the right
@@ -853,7 +863,7 @@
     });
   }
   async function newCollection() {
-    const name = await dialog({ ic: '#e5487d', icon: I.folder, title: 'New collection', lead: 'Group saved items: gifts, the kitchen, someday.', input: { placeholder: 'Birthday ideas' }, buttons: [{ label: 'Cancel', cls: 'btn-ghost', value: null }, { label: 'Create', cls: 'btn-solid', value: 'input' }] });
+    const name = await dialog({ ic: 'var(--accent)', icon: I.folder, title: 'New collection', lead: 'Group saved items: gifts, the kitchen, someday.', input: { placeholder: 'Birthday ideas' }, buttons: [{ label: 'Cancel', cls: 'btn-ghost', value: null }, { label: 'Create', cls: 'btn-solid', value: 'input' }] });
     if (!name) return '';
     S.settings = await G.setting('collections', [...(S.settings.collections || []), name]);
     return name;
@@ -862,19 +872,22 @@
   // ---------- the intro: a simple first-run welcome and What's new, one overlay ----------
   // WHATS_NEW holds ONLY this version's changes. Rewrite it with every release.
   // version is the major.minor the screen belongs to; release is the exact version. It shows once per release, so a
-  // patch (1.6.1) shows its own changes to people who already saw 1.6.0's.
-  const WHATS_NEW = { version: '1.6', release: '1.6.1', lead: 'Sharper, smarter, everywhere.', sub: 'Every store logo redrawn sharp, a Discover that learns what you like, and every currency in the world.', fine: 'Version 1.6.1. What Drop learns stays on this computer.', items: [
-    ['#0f8a63', I.stores, 'Sharp store logos everywhere', 'Every store logo is now stored at four times the old size, from the best picture each store has, so they look crisp on any screen.'],
-    ['#6a4fc4', I.spark, 'Discover learns what you like', 'Look at more of one kind of thing and it shows you more of it, and things like it, all on this computer. Settings, Discover turns it off or clears it.'],
-    ['#a8844c', I.globe, 'Every currency in the world', 'Pick any of more than 150, and stores priced in any currency convert too.'],
+  // patch shows its own changes to people who already saw the minor's.
+  const WHATS_NEW = { version: '1.7', release: '1.7.0', lead: 'Calmer, quicker, kinder.', sub: 'A quieter look in one colour, things you can undo, and Drop at your fingertips.', fine: 'Version 1.7. Every feature you had is still here.', items: [
+    ['var(--accent)', I.spark, 'A calmer look', 'One quiet colour across Drop, plain letter tiles, and every button you point at now reads clearly as it fills.'],
+    ['var(--accent)', I.trash, 'Undo', 'Removing a saved piece or an order happens at once, with an Undo button in case you did not mean it.'],
+    ['var(--accent)', I.keyboard, 'Keyboard shortcuts', 'Cmd 1 to 5 for every section, Cmd comma for Settings, and ? shows them all (Ctrl on Windows).'],
+    ['var(--accent)', I.search, 'Filter your Saved', 'Type to find a saved piece by its name, store or collection.'],
+    ['var(--accent)', I.download, 'Export and import', 'Keep your saved items, orders, stores and settings in one file, and bring them to another computer.'],
+    ['var(--accent)', I.home, 'Drop remembers its window', 'It opens where you left it, at the same size. Plus fixes: currency names on every system, and steadier screens.'],
   ] };
   function intro(kind = 'welcome') {
     const el = $('#intro');
     const wn = kind === 'whatsnew';
     const items = wn ? WHATS_NEW.items : [
-      ['#14b884', I.home, 'Discover', 'Real products from hundreds of stores, ready to buy right here.'],
-      ['#e5487d', I.heart, 'Prices that fall', 'Save anything with a price. Drop watches it and tells you when it drops.'],
-      ['#7c5cff', I.truck, 'Parcels that arrive', `${WEB() ? 'Paste any tracking number and Drop finds the carrier.' : 'Orders find their way in by themselves. Paste any tracking number too.'}`],
+      ['var(--accent)', I.home, 'Discover', 'Real products from hundreds of stores, ready to buy right here.'],
+      ['var(--accent)', I.heart, 'Prices that fall', 'Save anything with a price. Drop watches it and tells you when it drops.'],
+      ['var(--accent)', I.truck, 'Parcels that arrive', `${WEB() ? 'Paste any tracking number and Drop finds the carrier.' : 'Orders find their way in by themselves. Paste any tracking number too.'}`],
     ];
     el.innerHTML = `<div class="in-stage">
         <div class="in-side"><div class="in-bag"><svg viewBox="0 0 64 64"><use href="#drop-mark"/></svg></div>
@@ -892,13 +905,28 @@
   }
 
   // ---------- toasts ----------
-  function toast(msg, kind = 'ok', goTo = '') {
+  // act: { label, run } adds a button (1.7: Undo); a toast with one stays a little longer and goes once it is used
+  function toast(msg, kind = 'ok', goTo = '', act = null) {
     const t = document.createElement('div');
     t.className = 'toast ' + kind;
-    t.innerHTML = `<span class="t-orb">${kind === 'bad' ? I.x : kind === 'info' ? I.spark : I.check}</span><span>${esc(msg)}</span>${goTo ? `<button class="lnk" data-go="${esc(goTo)}">View</button>` : ''}`;
+    t.innerHTML = `<span class="t-orb">${kind === 'bad' ? I.x : kind === 'info' ? I.spark : I.check}</span><span>${esc(msg)}</span>${goTo ? `<button class="lnk" data-go="${esc(goTo)}">View</button>` : ''}${act ? `<button class="btn small t-act">${esc(act.label)}</button>` : ''}`;
     const box = $('#toasts');
     box.appendChild(t); while (box.children.length > 3) box.firstElementChild.remove();
-    setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), outMs(320)); }, kind === 'bad' ? 6000 : 3800);
+    const bye = () => { if (t.classList.contains('out')) return; t.classList.add('out'); setTimeout(() => t.remove(), outMs(320)); };
+    if (act) t.querySelector('.t-act').addEventListener('click', async (e) => { e.stopPropagation(); bye(); try { await act.run(); } catch (er) { toast(errText(er), 'bad'); } });
+    setTimeout(bye, kind === 'bad' ? 6000 : act ? 7000 : 3800);
+  }
+  // 1.7: removing is instant and can be undone (no "are you sure" first)
+  async function removeSavedUndo(it) {
+    const at = S.saved.findIndex(s => s.id === it.id);
+    setSaved(await G.removeSaved(it.id)); if (S.view === 'saved') render();
+    toast('Removed from Saved', 'ok', '', { label: 'Undo', run: async () => { setSaved(await G.restoreSaved(it, at)); if (S.view === 'saved') render(); toast('Back in Saved'); } });
+  }
+  async function removeOrderUndo(id) {
+    const o = S.orders.find(x => x.id === id), raw = S.ordersRaw ? S.ordersRaw.find(x => x.id === id) : null;
+    const at = S.orders.findIndex(x => x.id === id);
+    await G.removeOrder(id); closeSheet();
+    toast('Order removed', 'ok', '', { label: 'Undo', run: async () => { await G.restoreOrder(raw || o, at); toast('Order is back'); } });
   }
 
   // ---------- tracking box (Orders) ----------
@@ -964,8 +992,12 @@
     if (d.openUrl && !e.target.closest('.ibtn')) { openURL(d.openUrl, { background: e.metaKey || e.ctrlKey }); return; }
     if (d.check) { t.classList.add('spinning'); await G.checkSaved([d.check]).catch(() => {}); t.classList.remove('spinning'); toast('Price checked'); return; }
     if (d.notify) { const it = S.saved.find(s => s.id === d.notify); if (it) await G.updateSaved(it.id, { notify: it.notify === false }); return; }
-    if (d.unsave) { const it = S.saved.find(s => s.id === d.unsave); if (it && await dialog({ ic: '#e5487d', icon: I.trash, title: 'Remove this item?', lead: esc(it.name), buttons: [{ label: 'Keep', cls: 'btn-ghost', value: false }, { label: 'Remove', cls: 'btn-warn', value: true }] })) { setSaved(await G.removeSaved(it.id)); toast('Removed'); render(); } return; }
+    if (d.unsave) { const it = S.saved.find(s => s.id === d.unsave); if (it) await removeSavedUndo(it); return; }
     if ('scol' in d) { S.savedCol = d.scol; render(); return; }
+    if ('savedqClear' in d) { S.savedQ = ''; render(); return; }
+    if ('export' in d) { exportData(); return; }
+    if ('import' in d) { importData(); return; }
+    if ('keys' in d) { keySheet(); return; }
     if (d.ssort) { S.savedSort = d.ssort; render(); return; }
     if ('newcol' in d) { const n = await newCollection(); if (n) { S.savedCol = n; render(); } return; }
     if ('checkAll' in d) { t.disabled = true; toast('Checking every saved price', 'info'); await G.checkSaved(null).catch(() => {}); t.disabled = false; toast('Prices are up to date'); return; }
@@ -977,7 +1009,7 @@
     if (d.odetail) { openOrderSheet(d.odetail); return; }
     if (d.oarch) { const o = S.orders.find(x => x.id === d.oarch); if (o) { await G.updateOrder(o.id, { archived: !o.archived }); toast(o.archived ? 'Moved back to On the way' : 'Archived'); closeSheet(); } return; }
     if (d.odelivered) { await G.updateOrder(d.odelivered, { delivered: true }); closeSheet(); toast('Marked as delivered'); return; }
-    if (d.oremove) { if (await dialog({ ic: '#7c5cff', icon: I.trash, title: 'Remove this order?', lead: 'Drop stops tracking it.', buttons: [{ label: 'Keep', cls: 'btn-ghost', value: false }, { label: 'Remove', cls: 'btn-warn', value: true }] })) { await G.removeOrder(d.oremove); closeSheet(); toast('Removed'); } return; }
+    if (d.oremove) { await removeOrderUndo(d.oremove); return; }
     if (d.copy) { e.stopPropagation(); await G.copy(d.copy); toast('Tracking number copied'); return; }
     if (d.oid && t.matches('.compact')) { openOrderSheet(d.oid); return; }
     if ('paste' in d) { const f = await G.clipboard(); const inp = $('#track-in'); if (f && inp) { inp.value = S.trackVal = f.text; detectInto(inp, $('#track-det')); } else toast('No tracking number on the clipboard', 'info'); return; }
@@ -995,7 +1027,7 @@
     if ('checkNow' in d) { G.checkNow(); toast('Checking prices and parcels', 'info'); return; }
     if (d.clear) {
       const what = { taste: 'what Drop learned about your taste', saved: 'every saved item', orders: 'every order', recent: 'recently viewed', site: 'every store sign-in and cart', all: 'everything in Drop' }[d.clear];
-      if (await dialog({ ic: '#e0445f', icon: I.trash, title: 'Clear ' + what + '?', lead: 'This cannot be undone.', buttons: [{ label: 'Cancel', cls: 'btn-ghost', value: false }, { label: 'Clear', cls: 'btn-warn', value: true }] })) { await G.clear(d.clear); if (d.clear === 'taste' || d.clear === 'all') S.because = null; if (d.clear === 'all') { S.favs = []; S.settings = await G.settings(); } toast('Cleared'); render(); }
+      if (await dialog({ ic: 'var(--bad)', icon: I.trash, title: 'Clear ' + what + '?', lead: 'This cannot be undone.', buttons: [{ label: 'Cancel', cls: 'btn-ghost', value: false }, { label: 'Clear', cls: 'btn-warn', value: true }] })) { await G.clear(d.clear); if (d.clear === 'taste' || d.clear === 'all') S.because = null; if (d.clear === 'all') { S.favs = []; S.settings = await G.settings(); } toast('Cleared'); render(); }
       return;
     }
     if ('clearRecent' in d) { await G.clear('recent'); return; }
@@ -1081,8 +1113,13 @@
   });
   $('#clear').addEventListener('click', (e) => { e.preventDefault(); qEl.value = ''; $('#clear').hidden = true; qEl.focus(); });
   qEl.addEventListener('input', () => { $('#clear').hidden = !qEl.value; });
+  // 1.7: Cmd 1 to 5 jump between sections, Cmd , opens Settings, Cmd / (or ? on its own) shows every shortcut
+  const SECTIONS = ['home', 'stores', 'saved', 'orders', 'settings'];
   function keys(k) {
     if (k === 'k') { openCmd(); return true; }
+    if (/^[1-5]$/.test(k)) { closeCmd(); go(SECTIONS[+k - 1]); return true; }
+    if (k === ',') { closeCmd(); go('settings'); return true; }
+    if (k === '/') { keySheet(); return true; }
     if (WEB()) return false;
     if (k === 't') { go('shop'); setTimeout(() => { const a = $('#addr'); if (a) { a.value = ''; a.dataset.newtab = '1'; a.focus(); } }, 30); return true; }
     if (k === 'l') { if (S.view !== 'shop') go('shop'); setTimeout(() => { const a = $('#addr'); if (a) { a.focus(); a.select(); } }, 30); return true; }
@@ -1096,7 +1133,26 @@
     if (k === '[' && S.hist.length) { back(); return true; }
     return false;
   }
+  const mk = () => (isMac() ? 'Cmd' : 'Ctrl');
+  function keySheet() {
+    const rows = [['Search products, stores and parcels', [mk(), 'K']], ['Discover, Stores, Saved, Orders, Settings', [mk(), '1 to 5']], ['Settings', [mk(), ',']],
+      ...(WEB() ? [] : [['New tab in the browser', [mk(), 'T']], ['Type an address', [mk(), 'L']], ['Close the tab', [mk(), 'W']], ['Reload the page', [mk(), 'R']], ['Forward in the browser', [mk(), ']']]]),
+      ['Back', [mk(), '[']], ['Close a panel, or go back', ['Esc']], ['These shortcuts', ['?']]];
+    dialog({ icon: I.keyboard, title: 'Keyboard shortcuts', lead: 'Drop without the mouse.', body: `<div class="keys">${rows.map(([t, k]) => `<div class="key-r"><span>${esc(t)}</span><span class="kc">${k.map(x => `<kbd>${esc(x)}</kbd>`).join('')}</span></div>`).join('')}</div>`, buttons: [{ label: 'Done', cls: 'btn-solid', value: true }], wide: true });
+  }
+  async function exportData() {
+    try { const r = await G.exportData(); if (r) toast(`Exported ${plural(r.saved, 'saved item')} and ${plural(r.orders, 'order')}`); } catch (e) { toast(errText(e), 'bad'); }
+  }
+  async function importData() {
+    try {
+      const r = await G.importData(); if (!r) return;
+      S.favs = await G.favorites(); S.settings = await G.settings(); setSaved(await G.saved()); S.orders = await G.orders();
+      toast(r.saved || r.orders || r.favorites ? `Added ${plural(r.saved, 'saved item')}, ${plural(r.orders, 'order')} and ${plural(r.favorites, 'store')}` : 'Everything in that file is already here', 'ok');
+      render();
+    } catch (e) { toast(errText(e), 'bad'); }
+  }
   document.addEventListener('keydown', (e) => {
+    if (e.key === '?' && !e.metaKey && !e.ctrlKey && !e.altKey && !/INPUT|SELECT|TEXTAREA/.test((document.activeElement || {}).tagName || '') && $('#dlg').hidden !== false) { e.preventDefault(); keySheet(); return; }
     if (e.key === 'Escape') { if (!cmd.hidden) closeCmd(); else if (!$('#sheet').hidden) closeSheet(); else if (S.hist.length && !/INPUT|SELECT|TEXTAREA/.test((document.activeElement || {}).tagName || '')) back(); return; }
     const mod = isMac() ? e.metaKey : e.ctrlKey;
     if (mod && !e.altKey && keys(e.key.toLowerCase(), e.shiftKey)) e.preventDefault();
