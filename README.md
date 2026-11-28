@@ -6,6 +6,8 @@ Drop is a shopping app for Mac and Windows that works with any online store in t
 
 ## What it does
 
+- **Your currency.** Every price, everywhere in Drop, shown in the currency you pick (or each store's own), converted
+  at the day's European Central Bank rate. Stores still charge in their own currency, and Drop says so before you buy.
 - **Discover.** A feed of real products from more than 300 stores, mixed across fashion, beauty, home, shoes, tech
   and more, with the stores you follow first. Scroll, tap, done.
 - **Stores open in Drop.** Every store gets Drop's own page. For stores that share their products (Shopify stores,

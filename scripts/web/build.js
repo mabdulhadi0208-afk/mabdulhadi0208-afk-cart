@@ -12,12 +12,18 @@ const site = process.argv[2];
 if (!site) { console.log('usage: node scripts/web/build.js <site folder>'); process.exit(1); }
 const out = path.join(site, 'drop');
 const version = require(path.join(root, 'package.json')).version;
+// og.jpg (the share picture) is made by hand, not built: keep it across rebuilds
+const ogFile = path.join(out, 'og.jpg'); const og = fs.existsSync(ogFile) ? fs.readFileSync(ogFile) : null;
 fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(path.join(out, 'logos'), { recursive: true });
+if (og) fs.writeFileSync(ogFile, og);
 const cp = (from, to) => fs.copyFileSync(path.join(root, from), path.join(out, to));
 
 for (const f of ['app.css', 'app.js', 'jelly.js']) cp('src/ui/' + f, f);
 cp('src/shopify.js', 'shopify.js');
+cp('src/currency.js', 'currency.js');
+fs.mkdirSync(path.join(out, 'fonts'), { recursive: true });
+for (const f of fs.readdirSync(path.join(root, 'src/ui/fonts'))) fs.copyFileSync(path.join(root, 'src/ui/fonts', f), path.join(out, 'fonts', f));
 cp('scripts/web/shim.js', 'shim.js');
 cp('scripts/web/web.css', 'web.css');
 cp('src/icon.png', 'icon.png'); // the app icon (scripts/icon/final.js) as the favicon and apple-touch-icon
@@ -54,7 +60,8 @@ const head = `<meta http-equiv="Content-Security-Policy" content="default-src 's
   <meta name="twitter:card" content="summary_large_image">`;
 html = html.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>\s*<meta name="viewport"[^>]*>\s*<title>Drop<\/title>/, head);
 html = html.replace('<link rel="stylesheet" href="app.css">', '<link rel="stylesheet" href="app.css">\n  <link rel="stylesheet" href="web.css">');
-html = html.replace('  <script src="../shopify.js"></script>', '  <script src="lib.js"></script>\n  <script src="shopify.js"></script>\n  <script src="shim.js"></script>');
+html = html.replace('  <script src="../shopify.js"></script>', '  <script src="lib.js"></script>\n  <script src="shopify.js"></script>\n  <script src="currency.js"></script>\n  <script src="shim.js"></script>');
+html = html.replace('  <script src="../currency.js"></script>\n', '');
 html = html.replace('<body>', '<body class="web">');
 if (!html.includes('shim.js') || !html.includes('canonical')) throw new Error('index.html did not take the web head');
 fs.writeFileSync(path.join(out, 'index.html'), html);

@@ -15,6 +15,6 @@ contextBridge.exposeInMainWorld('drop', {
   updateOrder: call('order:update'), removeOrder: call('order:remove'), refreshOrder: call('order:refresh'), openOrder: call('order:open'), clipboard: call('clipboard'),
   searchUrls: call('search:urls'), external: call('external'), copy: call('copy'), checkNow: call('checkNow'), clear: call('clear'),
   shopFeed: call('shop:feed'), shopStore: call('shop:store'), shopProduct: call('shop:product'), shopSearch: call('shop:search'), shopSave: call('shop:save'), shopBuy: call('shop:buy'),
-  updState: call('upd:state'), updCheck: call('upd:check'), updInstall: call('upd:install'), updCancel: call('upd:cancel'), appearance: call('appearance'),
-  onTabs: on('tabs'), onSaved: on('saved'), onOrders: on('orders'), onRecent: on('recent'), onToast: on('toast'), onGoto: on('goto'), onKey: on('key'), onBusy: on('busy'), onUpdater: on('updater'),
+  updState: call('upd:state'), updCheck: call('upd:check'), updInstall: call('upd:install'), updCancel: call('upd:cancel'), appearance: call('appearance'), rates: call('rates'),
+  onTabs: on('tabs'), onSaved: on('saved'), onOrders: on('orders'), onRecent: on('recent'), onToast: on('toast'), onGoto: on('goto'), onKey: on('key'), onBusy: on('busy'), onUpdater: on('updater'), onRates: on('rates'),
 });

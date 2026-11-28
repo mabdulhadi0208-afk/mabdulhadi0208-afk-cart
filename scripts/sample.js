@@ -53,7 +53,7 @@ function fakeShopify(base, host, pathname) {
     options: [{ name: 'Size', values: ['S', 'M', 'L', 'XL'] }], images: [{ id: 1, src: `${base}/pic/${pic}.svg` }, { id: 2, src: `${base}/pic/${NAMES[(h + i) % NAMES.length][2]}.svg` }],
     variants: ['S', 'M', 'L', 'XL'].map((s, k) => ({ id: 50000 + i * 10 + k, title: s, option1: s, price: String(price), compare_at_price: cmp ? String(cmp) : null, available: k !== 3 })) }; };
   if (pathname === '/products.json') return { products: [0, 1, 2, 3, 4, 5].map(product) };
-  if (pathname === '/meta.json') return { currency: 'USD' };
+  if (pathname === '/meta.json') return { currency: ['USD', 'GBP', 'EUR', 'USD'][h % 4] }; // a mix, so screenshots show converted prices
   if (pathname === '/search/suggest.json') return { resources: { results: { products: [0, 1, 2].map(product).map(p => ({ ...p, price: p.variants[0].price, image: p.images[0].src, type: p.product_type })) } } };
   const m = /^\/products\/([\w-]+)\.json$/.exec(pathname);
   if (m) { const p = [0, 1, 2, 3, 4, 5].map(product).find(x => x.handle === m[1]); return p ? { product: p } : null; }

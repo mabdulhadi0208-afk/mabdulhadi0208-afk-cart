@@ -207,6 +207,39 @@ T('store directory', () => {
   eq((ST.findByHost('www.etsy.com') || {}).name, 'Etsy', 'store by host');
 });
 
+T('currency', () => {
+  const CU = require('../src/currency');
+  const R = CU.parseRates({ amount: 1, base: 'USD', date: '2026-11-27', rates: { EUR: 0.9, GBP: 0.8, JPY: 150, BAD: -1, xx: 2 } }, 1000);
+  eq([R.base, R.date, R.rates.USD, R.rates.EUR, 'BAD' in R.rates, 'xx' in R.rates], ['USD', '2026-11-27', 1, 0.9, false, false], 'rates parsed, junk dropped');
+  eq(CU.parseRates({ error: 'nope' }), null, 'a non-answer is not rates');
+  eq(CU.convert(100, 'USD', 'EUR', R), 90, 'USD to EUR');
+  ok(Math.abs(CU.convert(90, 'EUR', 'GBP', R) - 80) < 1e-9, 'EUR to GBP through the base');
+  eq(CU.convert(10, 'USD', 'USD', null), 10, 'same currency needs no rates');
+  eq(CU.convert(10, 'USD', 'EUR', null), null, 'no rates: no conversion');
+  eq(CU.convert(10, 'AED', 'EUR', R), null, 'unknown currency: no conversion');
+  eq(CU.format(1500, 'JPY', { locale: 'en-US', whole: false }), '¥1,500', 'yen has no decimals');
+  eq(CU.format(12, 'USD', { locale: 'en-US' }), '$12', 'whole store prices drop .00');
+  eq(CU.format(12.5, 'EUR', { locale: 'en-US' }), '€12.50', 'two decimals for euros');
+  const d = CU.display(100, 'USD', 'JPY', R, { locale: 'en-US' });
+  eq([d.text, d.converted, d.original], ['¥15,000', true, '$100'], 'display converts and keeps the store price');
+  eq(CU.display(100, 'USD', 'EUR', null, { locale: 'en-US' }), { text: '$100', converted: false, original: '$100' }, 'no rates ever fetched: the store price shows');
+  eq(CU.display(100, 'USD', '', R, { locale: 'en-US' }).text, '$100', "store's own currency");
+  eq([CU.defaultCurrency('en-GB'), CU.defaultCurrency('de-DE'), CU.defaultCurrency('ja_JP'), CU.defaultCurrency('en'), CU.defaultCurrency('xx-ZZ')], ['GBP', 'EUR', 'JPY', 'USD', 'USD'], 'locale to currency');
+  eq([CU.resolve('auto', 'fr-FR'), CU.resolve('store', 'fr-FR'), CU.resolve('CHF', 'fr-FR'), CU.resolve('NOPE', 'en-GB')], ['EUR', '', 'CHF', 'GBP'], 'the choice resolves');
+});
+async function ratesTests() {
+  const CU = require('../src/currency');
+  let disk = null, calls = 0, t = 5 * 864e5, answer = { base: 'USD', date: '2026-11-27', rates: { EUR: 0.9, GBP: 0.8 } };
+  const mk = (o = {}) => CU.createRates({ load: () => disk, save: (r) => { disk = r; }, fetchJSON: async () => { calls++; if (answer === 'fail') throw new Error('offline'); return answer; }, now: () => t, ...o });
+  let r = mk(); eq(r.get(), null, 'nothing before the first fetch');
+  await r.refresh(); eq([calls, disk && disk.rates.EUR, r.get().t], [1, 0.9, t], 'fetched and kept on disk with the time');
+  await r.refresh(); eq(calls, 1, 'not fetched again the same day');
+  r = mk(); eq(r.get() && r.get().rates.GBP, 0.8, 'a new start reads the kept rates');
+  t += 2 * 864e5; answer = 'fail'; await r.refresh(); eq([calls, r.get().rates.EUR], [2, 0.9, ], 'offline: the last rates stay');
+  answer = { base: 'USD', date: '2026-11-29', rates: { EUR: 0.95, GBP: 0.8 } }; await r.refresh(); eq(r.get().rates.EUR, 0.95, 'the next day takes new rates');
+  const off = mk({ offline: true }); const c0 = calls; await off.refresh(); eq(calls, c0, 'offline mode never fetches');
+  const fx = mk({ fixed: { base: 'USD', date: 'x', rates: { USD: 1, EUR: 2 } } }); await fx.refresh(); eq([calls, fx.get().rates.EUR], [c0, 2], 'fixed test rates never fetch');
+}
 T('no emojis anywhere in the app', () => {
   const files = [];
   const walk = (d) => { for (const f of fs.readdirSync(d)) { const p = path.join(d, f); if (fs.statSync(p).isDirectory()) walk(p); else if (/\.(js|html|css|json|md)$/.test(f)) files.push(p); } };
@@ -329,7 +362,7 @@ async function asyncTests() {
   ok(ls.length === 1 && /Breezer/.test(ls[0].title), 'client: search without suggest.json matches words in the products');
 }
 
-asyncTests().catch(e => { fail++; console.log('FAIL [shopify client] threw ' + e.stack); }).then(() => {
+asyncTests().catch(e => { fail++; console.log('FAIL [shopify client] threw ' + e.stack); }).then(() => ratesTests()).catch(e => { fail++; console.log('FAIL [rates] threw ' + e.stack); }).then(() => {
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 });

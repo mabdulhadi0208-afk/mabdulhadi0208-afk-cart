@@ -61,6 +61,8 @@ app.whenReady().then(async () => {
     await js(`window.__drop.closeSheet()`); await wait(500);
     await shot('search', [`window.__drop.S.searchQ = 'lamp'; window.__drop.S.view = 'search'; window.__drop.render()`], 2500);
     await shot('settings', [go('settings')]);
+    await shot('currency', [go('settings'), `void window.__drop.currencyPicker()`], 800);
+    await js(`document.querySelector('[data-dlg]') && document.querySelector('[data-dlg]').click()`); await wait(400);
     // Shop: a real page in the browser. A window capture does not include the page's own view, so its picture is laid in
     if (!ONLY.length || ONLY.includes('shop')) {
       const id = M.openTab(base + '/store.html');

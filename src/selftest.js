@@ -158,6 +158,14 @@ async function run(ctx) {
     await ctx.checkPrices(true, [sv2.id]);
     check(!ctx.savedDoc.get().find(x => x.id === sv2.id).lastError, 'a Shopify item is price-checked from its JSON');
   });
+  await T('currency', async () => {
+    await ui(`window.__drop.S.settings = await window.drop.setting('currency', 'EUR'); window.__drop.go('settings'); window.__drop.go('home')`);
+    const eur = await waitFor(() => js(`(() => { const c = document.querySelector('#feed .pc-pr .cv'); return c && c.textContent.includes('€') && /charges/.test(c.title) ? c.textContent : ''; })()`), 8000, 'converted feed prices');
+    check(!!eur, `feed prices show in euros, marked as converted (${eur})`);
+    check(ctx.savedDoc.get().every(x => !x.shopify || x.currency === 'USD'), 'saved items keep the store currency');
+    await ui(`window.__drop.S.settings = await window.drop.setting('currency', 'store'); window.__drop.render()`);
+    check(await waitFor(() => js(`!document.querySelector('#feed .cv') && /\$/.test(document.querySelector('#feed .pc-pr').textContent)`), 4000, 'store currency'), "Store's own currency shows the store price");
+  });
   await T('views', async () => {
     for (const v of ['home', 'search', 'settings', 'stores', 'orders', 'saved', 'shop', 'home']) { await js(`window.__drop.go('${v}')`); await wait(250); }
     await js(`window.__drop.S.searchQ = 'linen throw'; window.__drop.S.view = 'search'; window.__drop.render()`);

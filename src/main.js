@@ -15,6 +15,7 @@ const P = require('./prices');
 const O = require('./orders');
 const ST = require('./stores');
 const SH = require('./shopify');
+const CU = require('./currency');
 
 const IS_MAC = process.platform === 'darwin';
 const IS_WIN = process.platform === 'win32';
@@ -39,7 +40,7 @@ process.on('unhandledRejection', e => U.log('UNHANDLED', e));
 
 // ---------------------------------------------------------------- data
 DB.setDir(path.join(app.getPath('userData'), 'data'));
-const DEFAULTS = { notifyDrops: true, notifyStock: true, notifyDelivery: true, priceEveryH: 6, autoOrders: true, engine: 'google', loginItem: false, collections: [], searchStores: [], minDropPct: 1 };
+const DEFAULTS = { notifyDrops: true, notifyStock: true, notifyDelivery: true, priceEveryH: 6, autoOrders: true, engine: 'google', loginItem: false, collections: [], searchStores: [], minDropPct: 1, currency: 'auto' };
 const settings = DB.doc('settings', DEFAULTS);
 const savedDoc = DB.doc('saved', []);
 const ordersDoc = DB.doc('orders', []);
@@ -53,7 +54,7 @@ const send = (ch, data) => { try { if (win && !win.isDestroyed()) win.webContent
 // ---------------------------------------------------------------- window
 const appearanceFile = () => path.join(app.getPath('userData'), 'appearance.json');
 function loadAppearance() { try { const m = JSON.parse(fs.readFileSync(appearanceFile(), 'utf8')).mode; if (['system', 'light', 'dark'].includes(m)) nativeTheme.themeSource = m; } catch {} }
-const winColors = () => (nativeTheme.shouldUseDarkColors ? { bg: '#08100f', fg: '#eefaf5' } : { bg: '#f4f8f6', fg: '#10201b' });
+const winColors = () => (nativeTheme.shouldUseDarkColors ? { bg: '#0e0d0b', fg: '#f2eee5' } : { bg: '#f7f4ee', fg: '#17150f' });
 function paintWindow() {
   if (!win || win.isDestroyed()) return;
   const c = winColors();
@@ -242,7 +243,9 @@ function notify(title, body, go) {
     n.show();
   } catch (e) { U.log('notify failed', e.message); }
 }
-const money = (n, cur) => { try { return new Intl.NumberFormat('en-US', { style: 'currency', currency: cur || 'USD' }).format(n); } catch { return (cur ? cur + ' ' : '') + n; } };
+// 1.5: notifications show prices in the chosen currency (about, at today's rate) with the store's own price after it
+const sysLocale = () => { try { return (app.getPreferredSystemLanguages && app.getPreferredSystemLanguages()[0]) || app.getSystemLocale() || app.getLocale(); } catch { return 'en-US'; } };
+const money = (n, cur) => { const d = CU.display(n, cur, CU.resolve(S().currency, sysLocale()), rates.get()); return d.converted ? `about ${d.text} (${d.original})` : d.text; };
 function announce(item, events) {
   for (const e of events) {
     if (e.kind === 'drop' && S().notifyDrops && item.notify !== false) { notify('Price drop', `${item.name}: ${money(e.from, item.currency)} to ${money(e.to, item.currency)} (${e.pct}% off) at ${item.store}`, { view: 'saved', id: item.id }); send('toast', { msg: `${item.name} dropped ${e.pct}%`, kind: 'ok', go: 'saved' }); }
@@ -464,10 +467,23 @@ const shop = SH.createClient({ fetchJSON: shopFetchJSON, cache: shopCache, store
 const shopifyStore = (d) => ST.STORES.find(s => s.domain === d && s.shopify);
 const today = () => new Date().toISOString().slice(0, 10);
 
+// ---------------------------------------------------------------- exchange rates (1.5): once a day, kept on disk, display only
+// The self test, screenshots and perf use fixed test rates and never reach the rates service.
+const TEST_RATES = { base: 'USD', date: '2026-11-27', t: Date.now(), rates: { USD: 1, EUR: 0.9127, GBP: 0.7621, JPY: 159.54, CAD: 1.4245, AUD: 1.4996, CHF: 0.8357, INR: 93, SEK: 10.229 } };
+const ratesFile = () => path.join(app.getPath('userData'), 'rates.json');
+const rates = CU.createRates({
+  fixed: SELFTEST || HOOKED || process.env.DROP_SHOPIFY_BASE ? TEST_RATES : null, offline: OFFLINE,
+  load: () => JSON.parse(fs.readFileSync(ratesFile(), 'utf8')),
+  save: (r) => fs.promises.writeFile(ratesFile(), JSON.stringify(r)).catch(() => {}),
+  fetchJSON: async (url) => { const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 10000); try { const r = await net.fetch(url, { signal: ctl.signal }); return r.ok ? r.json() : null; } finally { clearTimeout(tm); } },
+});
+const refreshRates = () => rates.refresh().then(r => { if (r) send('rates', r); }).catch(() => {});
+
 // ---------------------------------------------------------------- IPC for the UI
 const updater = require('./updater');
 const h = (ch, fn) => ipcMain.handle(ch, (e, ...a) => { if (!win || e.sender !== win.webContents) throw new Error('not allowed'); return fn(...a); });
-h('info', () => ({ platform: process.platform, arch: process.arch, version: app.getVersion(), dark: nativeTheme.shouldUseDarkColors, selftest: !!SELFTEST, ns: process.env.DROP_SHOPIFY_BASE || '' }));
+h('info', () => ({ platform: process.platform, arch: process.arch, version: app.getVersion(), dark: nativeTheme.shouldUseDarkColors, selftest: !!SELFTEST, ns: process.env.DROP_SHOPIFY_BASE || '', locale: sysLocale() }));
+h('rates', () => rates.get());
 h('ready', () => { rendererReady = true; U.log('renderer ready'); });
 h('stores', () => ({ logos: [...BUNDLED], stores: ST.STORES, categories: ST.CATEGORIES, countries: ST.COUNTRIES, engines: Object.fromEntries(Object.entries(ST.ENGINES).map(([k, v]) => [k, v.name])) }));
 h('fav', (host) => favicon(host));
@@ -481,6 +497,7 @@ h('setting', (k, v) => {
   if (k === 'engine' && !ST.ENGINES[v]) v = 'google';
   if (k === 'loginItem') { v = !!v; try { app.setLoginItemSettings({ openAtLogin: v, openAsHidden: true }); } catch {} }
   if (k === 'collections') v = [...new Set((Array.isArray(v) ? v : []).map(x => String(x).trim().slice(0, 40)).filter(Boolean))].slice(0, 40);
+  if (k === 'currency') v = v === 'store' || CU.known(v) ? v : 'auto';
   if (k === 'searchStores') v = (Array.isArray(v) ? v : []).map(String).slice(0, 12);
   if (typeof DEFAULTS[k] === 'boolean') v = !!v;
   settings.patch({ [k]: v });
@@ -619,6 +636,7 @@ function start() {
   nativeTheme.on('updated', paintWindow);
   shopSession();
   warmFeed();
+  refreshRates(); setInterval(refreshRates, 6 * 3600e3);
   if (!HOOKED) createWindow();
   updater.start(send, { autoCheck: !SELFTEST && !HOOKED });
   if (!SELFTEST && !HOOKED) {
