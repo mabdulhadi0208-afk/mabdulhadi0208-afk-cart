@@ -12,6 +12,7 @@ const { app } = require('electron');
 function server() {
   const st = { price: '129.00', avail: 'InStock' };
   const dir = path.join(__dirname, 'selftest');
+  let PORT = 0;
   const srv = http.createServer(async (req, res) => {
     const u = new URL(req.url, 'http://x');
     if (u.pathname === '/img/throw.svg') { res.writeHead(200, { 'Content-Type': 'image/svg+xml' }); return res.end(fs.readFileSync(path.join(dir, 'throw.svg'))); }
@@ -22,7 +23,7 @@ function server() {
     // a fake Shopify: /shopify/<host>/products.json, /products/<handle>.json, /meta.json, /search/suggest.json
     const m = /^\/shopify\/([^/]+)(\/.*)$/.exec(u.pathname);
     if (m) {
-      const fx = (n) => JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8').replace(/https:\/\/cdn\.shopify\.com\/[^"]+/g, `http://127.0.0.1:${srv.address().port}/img/throw.svg`));
+      const fx = (n) => JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8').replace(/https:\/\/cdn\.shopify\.com\/[^"]+/g, `http://127.0.0.1:${PORT}/img/throw.svg`));
       const send = (j) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(j)); };
       if (m[1] === 'www.closedshop.com') { res.writeHead(404); return res.end(); }
       // 1.6.1: a third of the fake stores sell lamps and a third hoodies (same handles and variants), so Discover has
@@ -48,7 +49,9 @@ function server() {
     }
     res.writeHead(404); res.end('not found');
   });
-  return new Promise(r => srv.listen(0, '127.0.0.1', () => r({ srv, st, base: `http://127.0.0.1:${srv.address().port}` })));
+  // 1.7.2: the port is kept once the server listens, so a slow fake store that answers after the self test has closed
+  // the server does not throw
+  return new Promise(r => srv.listen(0, '127.0.0.1', () => { PORT = srv.address().port; r({ srv, st, base: `http://127.0.0.1:${PORT}` }); }));
 }
 
 async function run(ctx) {

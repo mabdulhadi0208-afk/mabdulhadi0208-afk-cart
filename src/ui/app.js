@@ -950,7 +950,7 @@
   // WHATS_NEW holds ONLY this version's changes. Rewrite it with every release.
   // version is the major.minor the screen belongs to; release is the exact version. It shows once per release, so a
   // patch shows its own changes to people who already saw the minor's.
-  const WHATS_NEW = { version: '1.7', release: '1.7.1', lead: 'Search that finds things.', sub: 'Real products from many stores at once, a slower flow you can watch, and soft sounds.', fine: 'Version 1.7.1. Every feature you had is still here.', items: [
+  const WHATS_NEW = { version: '1.7', release: '1.7.2', lead: 'Search that finds things.', sub: 'Real products from many stores at once, a slower flow you can watch, and soft sounds.', fine: 'Version 1.7.2. Every feature you had is still here.', items: [
     ['var(--accent)', I.search, 'Search finds real products', 'Search finds real products from many stores at once, with filters and sorting. Results arrive as each store answers.'],
     ['var(--accent)', I.spark, 'A flow you can see', 'The colour that fills a button as you point at it now flows in slowly enough to watch, and every label stays readable the whole way.'],
     ['var(--accent)', I.bell, 'Interface sounds', 'Soft sounds when you point at and click buttons (Settings, Interface sounds to turn them off).'],
