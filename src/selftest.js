@@ -191,6 +191,34 @@ async function run(ctx) {
     await js(`window.drop.tasteClear()`);
     check((await js(`window.drop.tasteState()`)).events === 0, 'Clear what Drop learned empties it');
   });
+  // 1.7: undo, the Saved filter, the shortcut sheet and the section shortcuts
+  await T('qol', async () => {
+    await js(`window.__drop.go('saved')`); await wait(400);
+    const n0 = ctx.savedDoc.get().length, first = ctx.savedDoc.get()[0];
+    check(n0 >= 1, `there is something saved (${n0})`);
+    await js(`document.querySelector('[data-unsave="${first.id}"]').click()`);
+    await waitFor(() => ctx.savedDoc.get().length === n0 - 1, 4000, 'removed');
+    check(await waitFor(() => js(`!!document.querySelector('.toast .t-act')`), 3000, 'undo toast'), 'removing shows Undo, with no "are you sure" first');
+    await js(`document.querySelector('.toast .t-act').click()`);
+    await waitFor(() => ctx.savedDoc.get().length === n0, 4000, 'restored');
+    check(ctx.savedDoc.get()[0].id === first.id, 'Undo puts it back where it was');
+    const name = String(first.name || '').split(/\s+/)[0].toLowerCase();
+    await js(`(() => { const q = document.getElementById('saved-q'); q.value = 'zzzz-nothing'; q.dispatchEvent(new Event('input')); })()`);
+    check(await waitFor(() => js(`!document.querySelector('.pgrid') && /Nothing saved matches/.test(document.querySelector('.view').textContent)`), 3000, 'filter'), 'the Saved filter narrows the list, with a way back');
+    await js(`document.querySelector('[data-savedq-clear]').click()`); await wait(300);
+    await js(`(() => { const q = document.getElementById('saved-q'); q.value = ${JSON.stringify(name)}; q.dispatchEvent(new Event('input')); })()`);
+    check(await waitFor(() => js(`document.querySelectorAll('.pgrid .pcard').length >= 1`), 3000, 'filter match'), `the Saved filter finds "${name}"`);
+    await js(`window.__drop.S.savedQ = ''; document.activeElement && document.activeElement.blur(); 1`);
+    await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: '?' }))`);
+    check(await waitFor(() => js(`document.querySelectorAll('#dlg .key-r').length >= 6`), 3000, 'shortcut sheet'), 'pressing ? shows the keyboard shortcuts');
+    await js(`document.querySelector('#dlg [data-dlg]').click()`); await wait(500);
+    const mod = process.platform === 'darwin' ? 'metaKey' : 'ctrlKey';
+    await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: '2', ${mod}: true }))`);
+    check(await waitFor(() => js(`window.__drop.S.view === 'stores'`), 2000, 'shortcut'), 'Cmd 2 (Ctrl 2) opens Stores');
+    await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: ',', ${mod}: true }))`);
+    check(await waitFor(() => js(`window.__drop.S.view === 'settings'`), 2000, 'shortcut'), 'Cmd comma opens Settings');
+    check(await js(`!!document.querySelector('[data-export]') && !!document.querySelector('[data-import]') && !document.querySelector('[data-accent]')`), 'Settings has export and import, and no colour picker');
+  });
   await T('views', async () => {
     for (const v of ['home', 'search', 'settings', 'stores', 'orders', 'saved', 'shop', 'home']) { await js(`window.__drop.go('${v}')`); await wait(250); }
     await js(`window.__drop.S.searchQ = 'linen throw'; window.__drop.S.view = 'search'; window.__drop.render()`);

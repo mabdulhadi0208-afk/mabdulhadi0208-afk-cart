@@ -12,13 +12,14 @@
 @font-face { font-family: "Instrument Serif"; src: url("fonts/instrument-serif-italic.woff2") format("woff2"); font-weight: 400; font-style: italic; font-display: swap; }
 
 :root {
-  --accent: #0f8a63;
+  --accent: #1f6b52;
   --a08: color-mix(in srgb, var(--accent) 8%, transparent);
   --a14: color-mix(in srgb, var(--accent) 14%, transparent);
   --a30: color-mix(in srgb, var(--accent) 30%, transparent);
   --ink: color-mix(in srgb, var(--accent) 82%, #06140e);
-  --gold: #9c7a43; --gold-n: #d9bd88;
-  --ok: #0f8a63; --warn: #a8742a; --bad: #a8323f; --sale: #a3313d;
+  --gold: #7d7466; --gold-n: #cfc6b5;
+  --on-accent: #fff; --on-sale: #fff;
+  --ok: #1f6b52; --warn: #a8742a; --bad: #a8323f; --sale: #a3313d;
   --font: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --display: "Instrument Serif", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -31,11 +32,11 @@
   color-scheme: light;
 }
 .dark {
-  --accent: #34b98a;
+  --accent: #5fae8f; --on-accent: #0d0c0a; --on-sale: #160b0c;
   --bg: #0d0c0a; --bg2: #161512; --bg3: #211f1b; --card: #131210; --fg: #f2eee5; --fg2: #aba495; --fg3: #6f695e;
   --line: rgba(242, 238, 229, .1); --line2: rgba(242, 238, 229, .2); --hover: rgba(242, 238, 229, .05);
   --float: 0 24px 60px -24px rgba(0, 0, 0, .85);
-  --ph: #1a1916; --ink: color-mix(in srgb, var(--accent) 75%, #fff); --gold: #d2b47e; --sale: #e3737e; --bad: #e3737e; --ok: #46c495;
+  --ph: #1a1916; --ink: color-mix(in srgb, var(--accent) 75%, #fff); --gold: #bdb3a1; --sale: #e3737e; --bad: #e3737e; --ok: #5fae8f;
   --solid: #f2eee5; --on-solid: #0d0c0a;
   --noir: #1b1916; --on-noir: #f4efe5;
   color-scheme: dark;
@@ -87,7 +88,7 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 20px; 
 .badge { display: none; min-width: 17px; height: 17px; padding: 0 5px; border-radius: 999px; place-items: center; font: 500 10px/1 var(--font); letter-spacing: 0; color: var(--fg2); box-shadow: inset 0 0 0 1px var(--line2); }
 .badge.show { display: grid; }
 .nav-btn.ic .badge { position: absolute; top: 2px; right: 0; color: var(--on-solid); background: var(--solid); box-shadow: 0 0 0 2px var(--bg); }
-.nav-btn.ic .badge.live { background: var(--accent); color: #fff; }
+.nav-btn.ic .badge.live { background: var(--accent); color: var(--on-accent); }
 .q-trig { all: unset; box-sizing: border-box; order: 2; margin: 0 10px 0 auto; display: flex; align-items: center; gap: 10px; width: min(340px, 30vw); height: 38px; padding: 0 8px 0 15px; border-radius: 999px; color: var(--fg3); font-size: 13px; box-shadow: inset 0 0 0 1px var(--line2); }
 .q-trig:hover { color: var(--fg2); box-shadow: inset 0 0 0 1px var(--fg2); }
 .q-trig svg { width: 16px; height: 16px; flex: none; color: var(--fg2); }
@@ -182,7 +183,7 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 20px; 
 
 /* store logos: a lettered tile until the picture is there */
 .logo-t { position: relative; flex: none; display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; overflow: hidden; background: #fff; box-shadow: inset 0 0 0 1px var(--line); }
-.logo-t b { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font: 400 15px/1 var(--display); }
+.logo-t b { position: absolute; inset: 0; display: grid; place-items: center; color: var(--on-noir); background: var(--noir); font: 400 15px/1 var(--display); }
 .logo-t img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #fff; opacity: 0; image-rendering: auto; } /* 1.6.1: 512 px logos, always drawn smaller than they are */
 .logo-t.on img, .logo-t img.on { opacity: 1; }
 .logo-t.xs { width: 16px; height: 16px; border-radius: 4px; } .logo-t.xs b { font-size: 9px; }
@@ -338,7 +339,7 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 20px; 
 .cat.on { color: var(--fg); font-style: italic; box-shadow: inset 0 -1px 0 var(--fg); }
 
 /* ---------------------------------------------------------------- the store page */
-.st-head { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 300px; margin-top: 18px; border-radius: var(--r); overflow: hidden; background: color-mix(in srgb, hsl(var(--h) 38% 52%) 11%, var(--bg2)); }
+.st-head { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 300px; margin-top: 18px; border-radius: var(--r); overflow: hidden; background: var(--bg2); }
 .st-head.has-col { grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); min-height: 420px; }
 .st-id { display: flex; flex-direction: column; justify-content: flex-end; gap: 26px; padding: 44px 48px; min-width: 0; }
 .st-id .logo-t { box-shadow: none; }
@@ -450,7 +451,7 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 20px; 
 .dir-main > .sec-h:first-child, .dir-feat .sec-h { margin-top: 0; }
 .dir-feat { margin-bottom: 8px; }
 .feat-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; }
-.feat { all: unset; box-sizing: border-box; position: relative; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; gap: 4px; min-height: 230px; padding: 24px; border-radius: var(--r); background: color-mix(in srgb, hsl(var(--h) 38% 52%) 12%, var(--card)); }
+.feat { all: unset; box-sizing: border-box; position: relative; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; gap: 4px; min-height: 230px; padding: 24px; border-radius: var(--r); background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
 .feat:hover b { text-decoration: underline; text-underline-offset: 5px; text-decoration-thickness: 1px; }
 .feat .logo-t { margin-bottom: auto; box-shadow: none; }
 .feat-no { position: absolute; top: 22px; right: 24px; font: italic 400 20px/1 var(--display); color: var(--fg3); }
@@ -834,28 +835,28 @@ body[data-view="shop"] .toasts { top: 74px; bottom: auto; flex-direction: column
 /* which colour flows into what */
 .btn { --flow: var(--solid); --flow-fg: var(--on-solid); }
 .btn:hover { box-shadow: inset 0 0 0 1px var(--solid); }
-.btn-solid, .btn-dark { --flow: var(--accent); --flow-fg: #fff; }
+.btn-solid, .btn-dark { --flow: var(--accent); --flow-fg: var(--on-accent); }
 .btn-ghost { --flow: color-mix(in srgb, var(--fg) 9%, transparent); --flow-fg: var(--fg); }
 .btn-warn { --flow: color-mix(in srgb, var(--bad) 70%, #000); --flow-fg: #fff; }
 .chip { --flow: var(--solid); --flow-fg: var(--on-solid); }
 .chip:hover { box-shadow: inset 0 0 0 1px var(--solid); }
-.chip.on { --flow: var(--accent); --flow-fg: #fff; }
+.chip.on { --flow: var(--accent); --flow-fg: var(--on-accent); }
 .dir-cats .chip, .utabs .chip { --flow: color-mix(in srgb, var(--fg) 6%, transparent); --flow-fg: var(--fg); }
 .dir-cats .chip:hover { box-shadow: inset 0 -1px 0 var(--fg); }
-.seg-b.on { --flow: var(--accent); --flow-fg: #fff; }
-.pchip { --flow: var(--accent); --flow-fg: #fff; }
+.seg-b.on { --flow: var(--accent); --flow-fg: var(--on-accent); }
+.pchip { --flow: var(--accent); --flow-fg: var(--on-accent); }
 .pchip.saved, .pchip.track, .pchip.order { --flow: var(--solid); --flow-fg: var(--on-solid); }
 .ov { --flow: var(--solid); --flow-fg: var(--on-solid); }
-.ov.on { --flow: var(--accent); --flow-fg: #fff; }
+.ov.on { --flow: var(--accent); --flow-fg: var(--on-accent); }
 .ov.na { --flow: color-mix(in srgb, var(--fg) 6%, transparent); --flow-fg: var(--fg3); }
-.pc-save { --flow: var(--sale); --flow-fg: #fff; }
+.pc-save { --flow: var(--sale); --flow-fg: var(--on-sale); }
 .pc-save.on { --flow: #15130f; --flow-fg: #fff; }
 .pp-nav, .p-bell { --flow: #15130f; --flow-fg: #fcfbf8; }
 .q-trig { --flow-fg: var(--fg); }
 .q-trig:hover { box-shadow: inset 0 0 0 1px var(--fg); }
 .backb { --flow: var(--solid); --flow-fg: var(--on-solid); }
 .ibtn.on { --flow-fg: var(--accent); }
-.saveb.sm { --flow: var(--sale); --flow-fg: #fff; }
+.saveb.sm { --flow: var(--sale); --flow-fg: var(--on-sale); }
 .saveb.sm.on { --flow: color-mix(in srgb, var(--sale) 12%, transparent); --flow-fg: var(--sale); }
 .nav-btn.ic.active { --flow: var(--solid); --flow-fg: var(--on-solid); }
 .hero .btn, .track-box .btn, .st-note .btn, .upd .btn, .sh-hero .ibtn { --flow: var(--on-noir); --flow-fg: var(--noir); }
@@ -989,3 +990,25 @@ body[data-motion="off"] *, body[data-motion="off"] *::before, body[data-motion="
   .desk.two .desk-col:first-child { padding-right: 0; }
   .desk.two .desk-col + .desk-col { padding-left: 0; border-left: 0; margin-top: 20px; border-top: 1px solid var(--line); }
 }
+
+/* =====================================================================
+   1.7: calmer and clearer. One accent (deep emerald), no tints; the flow fill flips everything inside a button,
+   counts, key caps and numbers included, so nothing fades into the fill (scripts/flow.js checks 3:1 or better);
+   the small new pieces (Undo in toasts, the Saved filter, the shortcut sheet, export and import).
+   ===================================================================== */
+:is(.btn, .chip, .seg-b, .nav-btn, .ibtn, .pchip, .q-trig, .backb, .tab, .cmd-o, .cur-o, .set-nav button, .sr-st, .ov, .pc-save, .pp-nav, .num, .qty button):hover :is(em, kbd, small, i:not(.dot)) { color: var(--flow-fg); opacity: 1; }
+.q-trig:hover kbd { box-shadow: inset 0 0 0 1px currentColor; }
+.toast .t-act { margin-left: 4px; --flow: var(--on-noir); --flow-fg: var(--noir); color: var(--on-noir); box-shadow: inset 0 0 0 1px var(--noir-line); }
+.sfind { display: flex; align-items: center; gap: 8px; width: 220px; height: 36px; padding: 0 14px; margin-left: auto; margin-right: 12px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--line2); }
+.sfind svg { width: 15px; height: 15px; flex: none; color: var(--fg3); }
+.sfind input { all: unset; flex: 1; min-width: 0; font: 400 13px/1 var(--font); color: var(--fg); }
+.sfind input::placeholder { color: var(--fg3); }
+.sfind:focus-within { box-shadow: inset 0 0 0 1px var(--fg); }
+.tbar .sfind + .seg { margin-left: 0; }
+.acts2 { display: flex; gap: 8px; flex: none; }
+.keys { display: grid; gap: 0; margin: 4px 0 8px; }
+.key-r { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 11px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; color: var(--fg); }
+.key-r:last-child { border-bottom: 0; }
+.kc { display: flex; gap: 5px; flex: none; }
+.kc kbd { min-width: 26px; padding: 4px 8px; border-radius: 6px; font: 500 11.5px/1.2 var(--font); text-align: center; color: var(--fg); background: var(--bg2); box-shadow: inset 0 0 0 1px var(--line2), inset 0 -1px 0 var(--line2); }
+.ibtn.p-bell.on { --flow-fg: #fcfbf8; }

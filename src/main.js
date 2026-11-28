@@ -3,7 +3,7 @@
 //   window + UI (src/ui, through src/preload.js)       the shopping browser (WebContentsViews in one persistent session)
 //   page reading (src/extract.js, isolated world)       saved items and price checks (src/prices.js)
 //   orders and parcels (src/orders.js, carriers.js)     the store directory (src/stores.js)      updates (src/updater.js)
-const { app, BrowserWindow, WebContentsView, ipcMain, shell, net, nativeTheme, session, Notification, clipboard, nativeImage } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, shell, net, nativeTheme, session, Notification, clipboard, nativeImage, dialog } = require('electron');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -17,6 +17,7 @@ const ST = require('./stores');
 const SH = require('./shopify');
 const CU = require('./currency');
 const TA = require('./taste');
+const DATA = require('./data');
 
 const IS_MAC = process.platform === 'darwin';
 const IS_WIN = process.platform === 'win32';
@@ -47,6 +48,7 @@ const savedDoc = DB.doc('saved', []);
 const ordersDoc = DB.doc('orders', []);
 const recentDoc = DB.doc('recent', []);
 const favDoc = DB.doc('favorites', []);
+const winDoc = DB.doc('window', null);
 const S = () => settings.get();
 
 let win = null, rendererReady = false, quitting = false;
@@ -62,6 +64,14 @@ function paintWindow() {
   try { win.setBackgroundColor(c.bg); } catch {}
   if (IS_WIN) { try { win.setTitleBarOverlay({ color: c.bg, symbolColor: c.fg, height: 46 }); } catch {} }
 }
+function winBounds() {
+  const b = winDoc.get();
+  if (!b || !(b.width >= 980) || !(b.height >= 640)) return null;
+  // only when it is still on a screen that is there now
+  const { screen } = require('electron');
+  const on = screen.getAllDisplays().some(d => { const a = d.workArea; return b.x < a.x + a.width - 80 && b.x + b.width > a.x + 80 && b.y >= a.y - 10 && b.y < a.y + a.height - 80; });
+  return on ? { x: b.x, y: b.y, width: b.width, height: b.height, maximized: !!b.maximized } : { width: b.width, height: b.height, maximized: !!b.maximized };
+}
 function createWindow(opts = {}) {
   const c = winColors();
   const common = {
@@ -71,7 +81,12 @@ function createWindow(opts = {}) {
   const plat = IS_MAC
     ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 20, y: 18 }, backgroundColor: c.bg }
     : { titleBarStyle: 'hidden', titleBarOverlay: { color: c.bg, symbolColor: c.fg, height: 46 }, backgroundColor: c.bg, icon: path.join(__dirname, 'icon.png') };
+  // 1.7: Drop opens where it was left, at the size it had (not in the self test or for screenshots)
+  const keep = !opts.width && !SELFTEST ? winBounds() : null;
+  if (keep) Object.assign(common, keep);
   win = new BrowserWindow({ ...common, ...plat });
+  if (keep && keep.maximized) win.maximize();
+  if (!opts.width && !SELFTEST) { const saveB = () => { if (!win || win.isDestroyed() || win.isMinimized() || win.isFullScreen()) return; const b = win.isMaximized() ? (winDoc.get() || {}) : win.getNormalBounds(); winDoc.set({ x: b.x, y: b.y, width: b.width, height: b.height, maximized: win.isMaximized() }); }; let bt = null; const later = () => { clearTimeout(bt); bt = setTimeout(saveB, 400); }; win.on('resize', later); win.on('move', later); win.on('close', saveB); }
   win.loadFile(path.join(__dirname, 'ui', 'index.html'), { query: opts.query || {} });
   win.once('ready-to-show', () => { if (!SELFTEST || opts.show) win.show(); });
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/i.test(url)) openTab(url, { active: true }); return { action: 'deny' }; });
@@ -531,6 +546,27 @@ h('saveRecent', (url) => { const r = recentDoc.get().find(x => x.url === url); i
 h('saved:update', (id, patch) => {
   const ok = {}; if (patch && 'collection' in patch) ok.collection = String(patch.collection || '').slice(0, 40); if (patch && 'notify' in patch) ok.notify = !!patch.notify; if (patch && 'name' in patch) ok.name = String(patch.name).slice(0, 160);
   savedDoc.set(savedDoc.get().map(s => (s.id === id ? { ...s, ...ok } : s))); pushTabs(); pushSaved(); return savedDoc.get();
+});
+// 1.7: Undo puts a removed item or order back where it was
+h('saved:restore', (it, at) => { if (!it || typeof it !== 'object' || !it.id || !/^https?:\/\//.test(String(it.url || ''))) throw new Error('not a saved item'); const l = savedDoc.get().filter(s => s.id !== it.id); l.splice(Math.max(0, Math.min(l.length, at | 0)), 0, it); savedDoc.set(l); pushTabs(); pushSaved(); return savedDoc.get(); });
+h('order:restore', (o, at) => { if (!o || typeof o !== 'object' || !o.id) throw new Error('not an order'); o = { ...o }; for (const k of ['carrierName', 'step', 'open', 'track']) delete o[k]; const l = ordersDoc.get().filter(x => x.id !== o.id); l.splice(Math.max(0, Math.min(l.length, at | 0)), 0, o); ordersDoc.set(l); pushOrders(); return true; });
+// 1.7: export everything to a file and bring it back (another computer, a fresh install); nothing leaves the computer
+h('data:export', async () => {
+  const r = await dialog.showSaveDialog(win, { title: 'Export your Drop data', defaultPath: path.join(app.getPath('documents'), `Drop data ${today()}.json`), filters: [{ name: 'Drop data', extensions: ['json'] }] });
+  if (r.canceled || !r.filePath) return null;
+  const data = { drop: 1, version: app.getVersion(), exported: new Date().toISOString(), saved: savedDoc.get(), orders: ordersDoc.get(), favorites: favDoc.get(), settings: settings.get() };
+  await fs.promises.writeFile(r.filePath, JSON.stringify(data, null, 1));
+  return { saved: data.saved.length, orders: data.orders.length, favorites: data.favorites.length, file: path.basename(r.filePath) };
+});
+h('data:import', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Import Drop data', properties: ['openFile'], filters: [{ name: 'Drop data', extensions: ['json'] }] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const j = JSON.parse(await fs.promises.readFile(r.filePaths[0], 'utf8'));
+  const m = DATA.merge({ saved: savedDoc.get(), orders: ordersDoc.get(), favorites: favDoc.get() }, j);
+  savedDoc.set(m.saved); ordersDoc.set(m.orders); favDoc.set(m.favorites);
+  if (j && j.settings && typeof j.settings === 'object') { const p = {}; for (const k of Object.keys(DEFAULTS)) if (k in j.settings && typeof j.settings[k] === typeof DEFAULTS[k]) p[k] = j.settings[k]; settings.patch(p); }
+  pushSaved(); pushOrders(); pushTabs();
+  return m.added;
 });
 h('saved:remove', (id) => { savedDoc.set(savedDoc.get().filter(s => s.id !== id)); pushTabs(); pushSaved(); return savedDoc.get(); });
 h('saved:check', (ids) => checkPrices(true, Array.isArray(ids) ? ids : null).then(() => savedDoc.get()));

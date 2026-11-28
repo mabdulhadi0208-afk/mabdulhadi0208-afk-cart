@@ -22,8 +22,16 @@
   // the ones most people pick, shown first in the picker after this computer's own
   const COMMON = 'USD EUR GBP JPY CAD AUD CHF CNY INR HKD SGD NZD SEK NOK DKK KRW MXN BRL AED SAR ZAR TRY PLN'.split(' ');
   const NAMES = { USD: 'US dollar', EUR: 'Euro', GBP: 'British pound', JPY: 'Japanese yen', CNY: 'Chinese yuan', XCG: 'Caribbean guilder', ZWG: 'Zimbabwe gold', SLE: 'Sierra Leonean leone', VES: 'Venezuelan bolivar' };
+  // a usable BCP 47 tag from what the system says (en_US.UTF-8, C, POSIX): Intl throws on those, which left every
+  // currency named by its code (1.7 fix)
+  function tag(locale) {
+    const t = String(locale || '').split(/[.@]/)[0].replace(/_/g, '-');
+    if (!t || /^(c|posix)$/i.test(t)) return 'en';
+    try { return Intl.getCanonicalLocales(t)[0] || 'en'; } catch { return 'en'; }
+  }
   let dn = null;
   function nameOf(c, locale = 'en') {
+    locale = tag(locale);
     if (NAMES[c] && /^en\b/.test(locale)) return NAMES[c];
     try {
       if (!dn || dn.l !== locale) dn = { l: locale, f: new Intl.DisplayNames([locale, 'en'], { type: 'currency' }) };
@@ -33,6 +41,7 @@
     return NAMES[c] || c;
   }
   function symbolOf(c, locale) {
+    locale = tag(locale);
     try {
       const p = new Intl.NumberFormat(locale || 'en', { style: 'currency', currency: c, currencyDisplay: 'narrowSymbol' }).formatToParts(1).find(x => x.type === 'currency');
       return p ? p.value : c;
@@ -140,5 +149,5 @@
     }
     return { get, refresh };
   }
-  return { URL, FALLBACK, SOURCES, CODES, COMMON, CURRENCIES, pickerList, matches, symbolOf, defaultCurrency, resolve, parseRates, convert, format, display, createRates, nameOf, known, digits };
+  return { tag, URL, FALLBACK, SOURCES, CODES, COMMON, CURRENCIES, pickerList, matches, symbolOf, defaultCurrency, resolve, parseRates, convert, format, display, createRates, nameOf, known, digits };
 });

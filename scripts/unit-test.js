@@ -319,6 +319,21 @@ T('taste: Discover learns what you like (1.6.1)', () => {
   t.clear(); eq([disk.length, t.profile().total], [0, 0], 'Clear what Drop learned empties it');
   eq(TA.createTaste({ load: () => { throw new Error('bad'); } }).events(), [], 'a broken file starts fresh');
 });
+T('export and import (1.7)', () => {
+  const DA = require('../src/data');
+  const cur = { saved: [{ id: 's1', url: 'https://a.example/1', name: 'Mug' }], orders: [{ id: 'o1', number: '1Z' }], favorites: ['allbirds.com'] };
+  const file = DA.pack({ saved: [{ id: 's1', url: 'https://a.example/1', name: 'Mug, changed' }, { id: 's2', url: 'https://b.example/2', name: 'Lamp' }, { id: 'bad', url: 'javascript:alert(1)' }], orders: [{ id: 'o2' }, { id: 'o1' }], favorites: ['allbirds.com', 'kith.com', 'not a domain!'], settings: { currency: 'EUR' } });
+  const m = DA.merge(cur, JSON.parse(JSON.stringify(file)));
+  eq(m.added, { saved: 1, orders: 1, favorites: 1 }, 'adds only what is missing');
+  eq(m.saved.find(s => s.id === 's1').name, 'Mug', 'what is already here is kept as it is');
+  ok(!m.saved.some(s => s.id === 'bad') && !m.favorites.includes('not a domain!'), 'bad entries are skipped');
+  eq(m.saved.length + m.orders.length + m.favorites.length, 6, 'nothing is removed');
+  let threw = false; try { DA.merge(cur, { saved: [] }); } catch { threw = true; }
+  ok(threw, 'a file that is not Drop data is refused');
+  const CU = require('../src/currency');
+  eq([CU.tag('en_US.UTF-8'), CU.tag('C'), CU.tag(''), CU.tag('de-DE')], ['en-US', 'en', 'en', 'de-DE'], 'system locales become usable tags (1.7 fix)');
+  eq([CU.nameOf('CAD', 'en_US.UTF-8').toLowerCase(), CU.symbolOf('INR', 'en_US')], ['canadian dollar', '₹'], 'currency names and symbols on any system locale');
+});
 async function ratesTests() {
   const CU = require('../src/currency');
   let disk = null, calls = 0, t = 5 * 864e5, answer = { base: 'USD', date: '2026-11-27', rates: { EUR: 0.9, GBP: 0.8 } };
