@@ -38,9 +38,14 @@ Drop updates itself in the background and asks you to restart when an update is 
 
 ## Privacy
 
-No account, no analytics, no servers. Everything Drop knows stays in its own folder on your computer. Drop only talks to
-the stores and carriers you open (Discover reads stores' public product data) (and to each store's own site for its logo), plus GitHub to check for updates. Price
+No account needed, no analytics, no servers of ours. Everything Drop knows stays in its own folder on your computer. Drop
+only talks to the stores and carriers you open (Discover reads stores' public product data) (and to each store's own site for its logo), plus GitHub to check for updates. Price
 and parcel checks run only while Drop is open, by loading the page the way you would.
+
+Sync is optional. If you sign in with Google (Settings, Account and sync), Drop keeps a copy of your saved items, orders,
+followed stores, settings and, if you want, what Discover learned, in a hidden folder of your own Google Drive that only
+Drop can open. Drop asks Google for that folder and your name, email and picture, nothing else: it cannot see your other
+files. There is no server of ours in between. Sign out to stop, or delete the synced copy from Settings at any time.
 
 ## How tracking works
 

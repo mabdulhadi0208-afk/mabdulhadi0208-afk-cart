@@ -158,7 +158,7 @@
     d.hidden = false; requestAnimationFrame(() => d.classList.add('on'));
     function close() { d.classList.remove('on'); d.hidden = true; ls.set('popupSeen', true); }
   }
-  window.dropWeb = { download };
+  window.dropWeb = { download, store: { ls, DEFAULTS, taste, emit, view: O.view } }; // store: for sync-web.js (Sign in with Google)
   // the Download button (in the masthead since 1.6) goes to Drop's page on getlumen.info (what it does, and the Mac and Windows downloads)
   const btn = document.createElement('a');
   btn.id = 'web-dl'; btn.className = 'btn btn-solid small web-dl'; btn.href = '/#get-drop'; btn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/></svg>Download';

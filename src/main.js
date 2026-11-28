@@ -676,6 +676,14 @@ h('shop:buy', (base, variant, qty) => {
   if (!ST.STORES.some(s => s.shopify && SH.baseOf(s.domain) === base)) throw new Error('Not a store');
   return openTab(SH.cartURL(base, variant, qty), { active: true });
 });
+// ---------------------------------------------------------------- account and sync: Sign in with Google (src/google.js, src/sync.js)
+// Only when the person signs in: their data syncs through their own Google Drive app folder. No servers of ours.
+const account = require('./google').install({
+  h, send, log: (...a) => U.log(...a), userData: app.getPath('userData'), selftest: !!SELFTEST, defaults: DEFAULTS, taste, onChange: DB.onChange,
+  electron: { shell, net, safeStorage: require('electron').safeStorage },
+  docs: { saved: savedDoc, orders: ordersDoc, favorites: favDoc, settings },
+  push: { saved: () => pushSaved(), orders: () => pushOrders(), tabs: () => pushTabs() },
+});
 // misc
 h('external', (url) => { if (/^https?:\/\//i.test(String(url))) shell.openExternal(String(url)); });
 h('copy', (s) => clipboard.writeText(String(s || '').slice(0, 2000)));
@@ -716,6 +724,7 @@ function start() {
   refreshRates(); setInterval(refreshRates, 6 * 3600e3);
   if (!HOOKED) createWindow();
   updater.start(send, { autoCheck: !SELFTEST && !HOOKED });
+  if (!HOOKED) account.start();
   if (!SELFTEST && !HOOKED) {
     setTimeout(() => backgroundChecks(false), 20000);
     timer = setInterval(() => backgroundChecks(false), 20 * 60e3); // each item still waits for its own interval

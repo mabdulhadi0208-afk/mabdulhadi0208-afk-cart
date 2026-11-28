@@ -196,6 +196,8 @@
       note(p, how, storeCat) { const next = note(list(), p, how, { now: now(), storeCat }); if (next !== ev) { ev = next; try { save && save(ev); } catch {} } return ev.length; },
       profile() { return profile(list(), now()); },
       clear() { ev = []; try { save && save(ev); } catch {} return true; },
+      // sync (src/sync.js): the merged events from the person's other computers
+      replace(next) { ev = (Array.isArray(next) ? next : []).filter(e => e && e.key && e.t > 0 && e.w > 0).slice(-MAX); try { save && save(ev); } catch {} return ev.length; },
       events: () => list(),
     };
   }

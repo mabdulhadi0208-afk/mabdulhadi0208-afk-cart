@@ -16,6 +16,11 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - name: Unit tests
         run: node scripts/unit-test.js
+      - name: Sign in with Google (the OAuth client from the repo's secrets; sign-in stays hidden without them)
+        env:
+          DROP_GOOGLE_CLIENT_ID: ${{ secrets.DROP_GOOGLE_CLIENT_ID }}
+          DROP_GOOGLE_CLIENT_SECRET: ${{ secrets.DROP_GOOGLE_CLIENT_SECRET }}
+        run: node scripts/google-config.js
       - name: Package + sign (ad-hoc) + DMG
         env: { CSC_IDENTITY_AUTO_DISCOVERY: "false" }
         run: |
@@ -100,6 +105,11 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - name: Unit tests
         run: node scripts/unit-test.js
+      - name: Sign in with Google (the OAuth client from the repo's secrets; sign-in stays hidden without them)
+        env:
+          DROP_GOOGLE_CLIENT_ID: ${{ secrets.DROP_GOOGLE_CLIENT_ID }}
+          DROP_GOOGLE_CLIENT_SECRET: ${{ secrets.DROP_GOOGLE_CLIENT_SECRET }}
+        run: node scripts/google-config.js
       - run: npx electron-builder --win nsis --x64 --publish never
         env: { CSC_IDENTITY_AUTO_DISCOVERY: "false" }
       - name: Release gate (installs, boots, and passes the self test)

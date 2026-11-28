@@ -855,7 +855,7 @@
   function tg(k, on) { return `<button class="tg${on ? ' on' : ''}" data-set="${k}" role="switch" aria-checked="${!!on}"><i></i></button>`; }
   function renderSettings() {
     const st = S.settings, web = WEB();
-    const html = `
+    const html = `${window.DropAccount ? DropAccount.card() : ''}
       ${web ? '' : `<div class="set-card"><h3>Notifications</h3>
         <div class="set"><div><b>Price drops</b><span>When a saved item gets cheaper.</span></div>${tg('notifyDrops', st.notifyDrops)}</div>
         <div class="set"><div><b>Back in stock</b><span>When a sold-out item you saved is available again.</span></div>${tg('notifyStock', st.notifyStock)}</div>
@@ -877,7 +877,7 @@
       ${web ? '' : `<div class="set-card"><h3>General</h3>
         <div class="set"><div><b>Open at login</b><span>Drop starts quietly so prices and parcels stay fresh.</span></div>${tg('loginItem', st.loginItem)}</div></div>`}
       <div class="set-card"><h3>Your data</h3>
-        <div class="set"><div><b>What Drop learned</b><span>The kinds of things you look at, so Discover can show you more of them. It never leaves this ${web ? 'browser' : 'computer'}.</span></div><button class="btn btn-ghost" data-clear="taste">${I.trash}Clear what Drop learned</button></div>
+        <div class="set"><div><b>What Drop learned</b><span>The kinds of things you look at, so Discover can show you more of them. It stays on this ${web ? 'browser' : 'computer'}, and in your own Google Drive only if you sync it.</span></div><button class="btn btn-ghost" data-clear="taste">${I.trash}Clear what Drop learned</button></div>
         <div class="set"><div><b>Export and import</b><span>Your saved items, orders, followed stores and settings in one file, to keep or to bring to another ${web ? 'browser' : 'computer'}. Importing adds what is missing and never removes anything.</span></div><div class="acts2"><button class="btn" data-export>${I.download}Export</button><button class="btn" data-import>${I.upload}Import</button></div></div>
         <div class="set"><div><b>Saved items</b><span>${plural(S.saved.length, 'item')} and their price history.</span></div><button class="btn btn-ghost" data-clear="saved">${I.trash}Clear</button></div>
         <div class="set"><div><b>Orders</b><span>${plural(S.orders.length, 'order')} and parcels.</span></div><button class="btn btn-ghost" data-clear="orders">${I.trash}Clear</button></div>
@@ -889,11 +889,11 @@
         <div class="set"><div><b>What's new</b><span>See what changed in Drop ${esc(WHATS_NEW.release || WHATS_NEW.version)}.</span></div><button class="btn" data-whatsnew>${I.spark}What's new</button></div>
         <div class="set"><div><b>Keyboard shortcuts</b><span>Everything you can do without the mouse. Press ? anywhere to see them.</span></div><button class="btn" data-keys>${I.keyboard}Shortcuts</button></div>
         <div class="set"><div><b>Welcome tour</b><span>The quick tour from your first visit.</span></div><button class="btn" data-welcome>${I.gift}Play again</button></div>
-        <div class="set"><div><b>Privacy</b><span>No account, no tracking, no servers. Drop only talks to the stores and carriers you open${web ? '' : ', plus GitHub to check for updates'}, and fetches the day's exchange rates once.</span></div></div></div>`;
+        <div class="set"><div><b>Privacy</b><span>No account needed, no tracking, no servers of ours. Drop only talks to the stores and carriers you open${web ? '' : ', plus GitHub to check for updates'}, and fetches the day's exchange rates once. If you sign in with Google to sync, your data also goes to your own Google Drive, and nowhere else.</span></div></div></div>`;
     // 1.6: a sticky index of the sections on the left, the cards on the right
     const secs = [];
     const cards = html.replace(/<div class="set-card"><h3>([^<]+)<\/h3>/g, (m, t) => { const id = 'sc-' + t.toLowerCase().replace(/[^a-z]+/g, '-'); secs.push([id, t]); return `<div class="set-card" id="${id}"><h3>${t}</h3>`; });
-    setView(pageHead('Settings', web ? 'How Drop looks, and your data. Everything stays in this browser.' : 'Notifications, how often Drop checks, how it looks, and your data. Everything stays on this computer.', '', 'Preferences')
+    setView(pageHead('Settings', web ? 'How Drop looks, and your data. Everything stays in this browser unless you turn on sync.' : 'Notifications, how often Drop checks, how it looks, and your data. Everything stays on this computer unless you turn on sync.', '', 'Preferences')
       + `<div class="setw"><nav class="set-nav">${secs.map(([id, t], i) => `<button data-setjump="${id}"><em>${String(i + 1).padStart(2, '0')}</em>${esc(t)}</button>`).join('')}</nav><div class="set-main">${cards}</div></div>`, 'settings');
   }
 
@@ -969,7 +969,7 @@
           <div class="in-eye">${wn ? `What's new in Drop ${esc(WHATS_NEW.release || WHATS_NEW.version)}` : 'Welcome to Drop'}</div>
           <h1 class="in-title">${wn ? esc(WHATS_NEW.lead) : 'Every store. Every parcel.'}</h1>
           <p class="in-lead">${wn ? esc(WHATS_NEW.sub) : 'Shop hundreds of stores in one place, save anything and watch its price, and track every parcel.'}</p>
-          <div class="in-fine">${wn ? esc(WHATS_NEW.fine || `Version ${WHATS_NEW.version}.`) : `No account. Nothing leaves this ${WEB() ? 'browser' : 'computer'} except what you open.`}</div></div>
+          <div class="in-fine">${wn ? esc(WHATS_NEW.fine || `Version ${WHATS_NEW.version}.`) : `No account needed. Nothing leaves this ${WEB() ? 'browser' : 'computer'} except what you open.`}</div></div>
         <div class="in-main"><div class="in-cards">${items.map(([c, ic, t, d], i) => `<div class="in-card" style="--c:${c};--i:${i}"><em>${String(i + 1).padStart(2, '0')}</em><div><b>${t}</b><p>${d}</p></div><span>${ic}</span></div>`).join('')}</div>
           <button class="btn btn-solid big in-go" data-intro-done>${wn ? "Let's go" : 'Start shopping'}${I.fwd}</button></div>
       </div>`;
@@ -1028,6 +1028,7 @@
     const t = e.target.closest('button, [data-open-url], [data-store], [data-tab], [data-oid].compact, [data-sopen-saved], .nav-btn');
     if (!t || t.closest('#dlg') || t.closest('#intro') || t.closest('#cmd')) return;
     const d = t.dataset;
+    if (window.DropAccount && DropAccount.click(t, d, e)) return; // Settings, Account and sync (account.js)
     if (t.matches('.nav-btn')) { go(d.view); return; }
     if ('cmd' in d) { openCmd(); return; }
     if (d.setjump) { const el = document.getElementById(d.setjump); if (el) el.scrollIntoView({ block: 'start' }); return; }
@@ -1325,6 +1326,7 @@
     const [d, favs, saved, orders, recent, settings, tabs] = await Promise.all([G.stores(), G.favorites(), G.saved(), G.orders(), G.recent(), G.settings(), G.tabs()]);
     Object.assign(S, { stores: d.stores, cats: d.categories, countries: d.countries, engines: d.engines, logos: new Set(d.logos || []), favs, orders, recent, settings, tabs });
     setSaved(saved);
+    if (window.DropAccount) DropAccount.init({ G, S, esc, errText, toast, dialog, render, go, I, WEB }); // sign in with Google and sync
     S.rates = G.rates ? await G.rates().catch(() => null) : null;
     badges(); render();
     G.updState().then(renderUpd).catch(() => {});

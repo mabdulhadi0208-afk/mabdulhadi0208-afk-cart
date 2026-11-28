@@ -19,7 +19,14 @@ fs.mkdirSync(path.join(out, 'logos'), { recursive: true });
 if (og) fs.writeFileSync(ogFile, og);
 const cp = (from, to) => fs.copyFileSync(path.join(root, from), path.join(out, to));
 
-for (const f of ['app.css', 'app.js', 'jelly.js']) cp('src/ui/' + f, f);
+for (const f of ['app.css', 'app.js', 'jelly.js', 'account.css', 'account.js']) cp('src/ui/' + f, f);
+// Sign in with Google (sync through the person's own Google Drive): only with a Web OAuth client ID, from the env
+// (DROP_GOOGLE_WEB_CLIENT_ID; see docs/google-setup.md). Without one the Account and sync card stays hidden.
+const webClient = /^[\w.-]+\.apps\.googleusercontent\.com$/.test(process.env.DROP_GOOGLE_WEB_CLIENT_ID || '') ? process.env.DROP_GOOGLE_WEB_CLIENT_ID : '';
+cp('src/sync.js', 'sync.js');
+cp('scripts/web/sync-web.js', 'sync-web.js');
+fs.mkdirSync(path.join(out, 'google'), { recursive: true });
+for (const f of fs.readdirSync(path.join(root, 'src/ui/google'))) fs.copyFileSync(path.join(root, 'src/ui/google', f), path.join(out, 'google', f));
 cp('src/shopify.js', 'shopify.js');
 cp('src/currency.js', 'currency.js');
 cp('src/taste.js', 'taste.js');
@@ -38,13 +45,13 @@ for (const f of logos) fs.copyFileSync(path.join(root, 'src/ui/logos', f), path.
 const mods = ['carriers', 'stores', 'prices', 'orders'];
 let lib = `'use strict';\n// Drop ${version}: src/${mods.join('.js, src/')}.js for the browser (built by scripts/web/build.js)\n(function () {\n  const M = {};\n  const req = (n) => M[n.replace(/^\\.\\//, '').replace(/\\.js$/, '')];\n`;
 for (const m of mods) lib += `  (function () {\n    const module = { exports: {} }, exports = module.exports, require = req;\n${fs.readFileSync(path.join(root, 'src', m + '.js'), 'utf8')}\n    M['${m}'] = module.exports;\n  })();\n`;
-lib += `  window.DROP_SKIP = ${JSON.stringify(JSON.parse(fs.readFileSync(path.join(__dirname, 'redirects.json'), 'utf8')).filter(d => !(d in JSON.parse(fs.readFileSync(path.join(__dirname, 'redirect-hosts.json'), 'utf8')))))};\n  window.DROP_REDIRECT = ${fs.readFileSync(path.join(__dirname, 'redirect-hosts.json'), 'utf8').replace(/\s+/g, ' ').trim()}; // 1.7.1: where those stores redirect to, asked directly (their JSON there allows other sites)\n  window.DropLib = M;\n  window.DROP_VERSION = ${JSON.stringify(version)};\n  window.DROP_LOGOS = ${JSON.stringify(logos.map(f => f.slice(0, -5)))};\n})();\n`;
+lib += `  window.DROP_SKIP = ${JSON.stringify(JSON.parse(fs.readFileSync(path.join(__dirname, 'redirects.json'), 'utf8')).filter(d => !(d in JSON.parse(fs.readFileSync(path.join(__dirname, 'redirect-hosts.json'), 'utf8')))))};\n  window.DROP_REDIRECT = ${fs.readFileSync(path.join(__dirname, 'redirect-hosts.json'), 'utf8').replace(/\s+/g, ' ').trim()}; // 1.7.1: where those stores redirect to, asked directly (their JSON there allows other sites)\n  window.DropLib = M;\n  window.DROP_VERSION = ${JSON.stringify(version)};\n  window.DROP_GOOGLE_WEB_CLIENT_ID = ${JSON.stringify(webClient)};\n  window.DROP_LOGOS = ${JSON.stringify(logos.map(f => f.slice(0, -5)))};\n})();\n`;
 fs.writeFileSync(path.join(out, 'lib.js'), lib);
 
 // the page: the app's index.html with the web's head, its own scripts and a CSP that lets it reach the stores
 let html = fs.readFileSync(path.join(root, 'src/ui/index.html'), 'utf8');
 const desc = 'Drop on the web: shop hundreds of stores in one place, save anything and watch its price, and track every parcel. No account, nothing to install.';
-const head = `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src https:; frame-src 'none'; object-src 'none'">
+const head = `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'${webClient ? ' https://accounts.google.com' : ''}; connect-src https:; frame-src ${webClient ? 'https://accounts.google.com' : "'none'"}; object-src 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Drop: shop every store, track every parcel</title>
   <meta name="description" content="${desc}">
@@ -64,7 +71,7 @@ const head = `<meta http-equiv="Content-Security-Policy" content="default-src 's
   <meta name="twitter:card" content="summary_large_image">`;
 html = html.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>\s*<meta name="viewport"[^>]*>\s*<title>Drop<\/title>/, head);
 html = html.replace('<link rel="stylesheet" href="app.css">', '<link rel="stylesheet" href="app.css">\n  <link rel="stylesheet" href="web.css">');
-html = html.replace('  <script src="../shopify.js"></script>', '  <script src="lib.js"></script>\n  <script src="shopify.js"></script>\n  <script src="currency.js"></script>\n  <script src="taste.js"></script>\n  <script src="search.js"></script>\n  <script src="data.js"></script>\n  <script src="shim.js"></script>');
+html = html.replace('  <script src="../shopify.js"></script>', '  <script src="lib.js"></script>\n  <script src="shopify.js"></script>\n  <script src="currency.js"></script>\n  <script src="taste.js"></script>\n  <script src="search.js"></script>\n  <script src="data.js"></script>\n  <script src="sync.js"></script>\n  <script src="shim.js"></script>\n  <script src="sync-web.js"></script>');
 html = html.replace('  <script src="../currency.js"></script>\n', '');
 html = html.replace('  <script src="../taste.js"></script>\n', '');
 html = html.replace('  <script src="../search.js"></script>\n', '');
