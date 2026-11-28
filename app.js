@@ -221,7 +221,7 @@
     const was = S.saved.find(s => skey(s) === key);
     try {
       if (was) { setSaved(await G.removeSaved(was.id)); toast('Removed from Saved'); }
-      else { const v = S.pp && S.pp.p && S.pp.p.key === key ? curVariant() : firstVariant(p); const it = await G.shopSave(p, v ? v.id : null); S.savedKeys.add(key); setSaved([it, ...S.saved.filter(s => s.id !== it.id)]); toast(`Saved. Drop watches the price${WEB() ? ' each time you open it' : ''}.`, 'ok', 'saved'); }
+      else { const v = S.pp && S.pp.p && S.pp.p.key === key ? curVariant() : firstVariant(p); const it = await G.shopSave(p, v ? v.id : null); learn(p, 'save'); S.savedKeys.add(key); setSaved([it, ...S.saved.filter(s => s.id !== it.id)]); toast(`Saved. Drop watches the price${WEB() ? ' each time you open it' : ''}.`, 'ok', 'saved'); }
     } catch (e) { toast(errText(e), 'bad'); }
   }
 
@@ -269,6 +269,7 @@
     const F = S.feed;
     if (F.items.length && !F.heroKey) setHero(F);
     setView(`<section class="hero" id="hero">${heroHTML()}</section>`
+      + `<div class="because" id="because">${becauseHTML()}</div>`
       + `<div class="home-top" id="home-top">${homeTopHTML()}</div>`
       + `<div class="sec-h feed-h"><span class="eye">The feed</span><h2>Picked for you</h2><span class="sp"></span><span class="sub">${S.favs.length ? 'Stores you follow come first' : 'Follow stores to see more of them'}</span></div>`
       + `<nav class="cats" id="feed-cats">${FEED_CATS.map(([id, n]) => `<button class="cat${F.cat === id ? ' on' : ''}" data-fcat="${id}">${esc(n)}</button>`).join('')}</nav>`
@@ -276,6 +277,25 @@
     paintMore();
     if (!F.items.length && !F.done) { if (!fromCache()) loadFeed(); }
     watchMore();
+    loadBecause();
+  }
+  // 1.6.1: Discover learns what you like, on this computer only (src/taste.js holds the logic, main or the web shim the
+  // history). Opening a product counts 1, saving 3, Buy 5; the feed leans toward the top kinds, and "Because you looked
+  // at" shows more of the top kind from other stores, and things like it. Settings, Discover turns it off or clears it.
+  function learn(p, how) { if (!p || !p.key || (S.settings && S.settings.personalise === false)) return; S.because = null; G.tasteNote({ key: p.key, title: p.title, type: p.type, tags: p.tags, domain: p.domain, cat: p.cat }, how).catch(() => {}); }
+  function becauseHTML() {
+    const B = S.because && S.because.r;
+    if (!B || !B.items || !B.items.length || (S.settings && S.settings.personalise === false)) return '';
+    return `<section class="shelf-sec"><div class="sec-h"><span class="eye">For you</span><h2>Because you looked at <em>${esc(B.label)}</em></h2><span class="sp"></span><span class="sub">More from other stores, and things like it</span></div><div class="shelf">${B.items.map(pcHTML).join('')}</div></section>`;
+  }
+  async function loadBecause() {
+    if (S.because && Date.now() - S.because.t < 10 * 6e4) return;
+    const mark = S.because = { t: Date.now(), r: null };
+    const r = await G.shopBecause().catch(() => null);
+    if (S.because !== mark) return;
+    mark.r = r;
+    const el = S.view === 'home' && $('#because');
+    if (el) { el.innerHTML = becauseHTML(); hydrate(el); if (r) reveal(el, '.pc'); }
   }
   // 1.4: the last feed is kept (localStorage, per category) and painted at once on the next launch, so Discover is never
   // an empty skeleton when anything was seen before; a fresh first page is fetched behind it and swapped in while the
@@ -400,7 +420,7 @@
     const [full, more] = await Promise.all([G.shopProduct(p.domain, p.handle).catch(() => null), G.shopStore(p.domain, 1).catch(() => null)]);
     if (S.pp !== T) return;
     T.loading = false;
-    if (full) { T.p = full; S.pmap.set(full.key, full); pickDefault(); }
+    if (full) { T.p = full; S.pmap.set(full.key, full); pickDefault(); learn(full, 'view'); }
     else if (!p.title) { T.missing = true; }
     T.more = more && more.items ? more.items.filter(x => x.key !== p.key).slice(0, 10) : [];
     if (S.view === 'product') { const y = view.scrollTop; renderProduct(); view.scrollTop = y; }
@@ -438,10 +458,13 @@
   // the currency picker: searchable, from Settings and from the product page price
   async function currencyPicker() {
     const cur = (S.settings && S.settings.currency) || 'auto', auto = CU.defaultCurrency(S.info.locale || navigator.language);
-    const opts = [['auto', `Match this ${WEB() ? 'device' : 'computer'}`, auto], ['store', "Store's own currency", 'As listed'], ...CU.CURRENCIES.map(([c, n]) => [c, n, c])];
-    const list = (q) => opts.filter(o => !q || (o[1] + ' ' + o[2]).toLowerCase().includes(q.toLowerCase())).map(o => `<button class="cur-o${o[0] === cur ? ' on' : ''}" data-dlg-cur="${o[0]}"><span>${esc(o[1])}</span><em>${esc(o[2])}</em></button>`).join('') || '<div class="cur-none">No currency by that name</div>';
+    // 1.6.1: every ISO currency, named in this computer's language; search matches the code, the name or the symbol
+    const loc = S.info.locale || navigator.language;
+    const opts = [{ code: 'auto', name: `Match this ${WEB() ? 'device' : 'computer'}`, symbol: '', tag: auto }, { code: 'store', name: "Store's own currency", symbol: '', tag: 'As listed' },
+      ...CU.pickerList(loc, auto).map(o => ({ ...o, tag: o.symbol && o.symbol !== o.code ? o.symbol + '  ' + o.code : o.code }))];
+    const list = (q) => opts.filter(o => !q || (o.tag && o.tag.toLowerCase().includes(q.toLowerCase())) || CU.matches(o, q)).map(o => `<button class="cur-o${o.code === cur ? ' on' : ''}" data-dlg-cur="${o.code}"><span>${esc(o.name)}</span><em>${esc(o.tag)}</em></button>`).join('') || '<div class="cur-none">No currency by that name, code or symbol</div>';
     const d = $('#dlg');
-    const pick = dialog({ icon: I.globe, title: 'Currency', lead: 'Every price in Drop is shown in this currency, converted at today\'s rate. Stores still charge in their own currency.', body: `<label class="field dlg-in"><input id="cur-q" placeholder="Search currencies" autocomplete="off" spellcheck="false"></label><div class="cur-list" id="cur-list">${list('')}</div>`, buttons: [{ label: 'Done', cls: 'btn-ghost', value: null }], wide: false });
+    const pick = dialog({ icon: I.globe, title: 'Currency', lead: 'Every price in Drop is shown in this currency, converted at today\'s rate. Stores still charge in their own currency.', body: `<label class="field dlg-in"><input id="cur-q" placeholder="Search ${CU.CODES.length} currencies by name, code or symbol" autocomplete="off" spellcheck="false"></label><div class="cur-list" id="cur-list">${list('')}</div>`, buttons: [{ label: 'Done', cls: 'btn-ghost', value: null }], wide: false });
     const q = $('#cur-q'); setTimeout(() => q && q.focus(), 50);
     q.addEventListener('input', () => { $('#cur-list').innerHTML = list(q.value.trim()); });
     const onClick = (e) => { const b = e.target.closest('[data-dlg-cur]'); if (!b) return; e.stopPropagation(); d.removeEventListener('click', onClick, true); if (dlgDone) dlgDone(b.dataset.dlgCur); };
@@ -474,7 +497,7 @@
   async function buy() {
     const T = S.pp; if (!T) return; const p = T.p, v = curVariant();
     try {
-      if (v && v.id) { await G.shopBuy(p.base, v.id, T.qty); toast(`Checkout at ${p.store}`, 'ok'); if (!WEB()) go('shop'); }
+      if (v && v.id) { learn(p, 'buy'); await G.shopBuy(p.base, v.id, T.qty); toast(`Checkout at ${p.store}`, 'ok'); if (!WEB()) go('shop'); }
       else await openURL(p.url);
     } catch (e) { toast(errText(e), 'bad'); }
   }
@@ -758,8 +781,10 @@
         <div class="set"><div><b>Check everything now</b><span id="busy-line">${S.busy ? 'Checking now' : 'Prices and parcels, right away.'}</span></div><button class="btn" data-check-now>${I.reload}Check now</button></div></div>
       <div class="set-card"><h3>Search</h3>
         <div class="set"><div><b>Web search</b><span>Used by Search everywhere and the address bar.</span></div><div class="seg">${Object.entries(S.engines).map(([k, n]) => `<button class="seg-b${st.engine === k ? ' on' : ''}" data-engine="${k}">${esc(n)}</button>`).join('')}</div></div></div>`}
+      <div class="set-card"><h3>Discover</h3>
+        <div class="set"><div><b>Personalise Discover</b><span>Look at more of one kind of thing and Discover shows you more of it, and things like it, with plenty of other things mixed in. Learned on this ${web ? 'browser' : 'computer'} only.</span></div>${tg('personalise', st.personalise !== false)}</div></div>
       <div class="set-card"><h3>Prices</h3>
-        <div class="set"><div><b>Currency</b><span>${S.rates ? `Every price is converted at the European Central Bank's rate of ${esc(S.rates.date)}. Stores still charge in their own currency.` : "Exchange rates have not arrived yet, so prices show in each store's own currency."}</span></div><button class="btn" data-curpick>${esc((S.settings.currency || 'auto') === 'store' ? "Store's own" : CU.nameOf(wantCur()) + ' (' + wantCur() + ')')}</button></div></div>
+        <div class="set"><div><b>Currency</b><span>${S.rates ? `Every price is converted at the rate of ${esc(S.rates.date)}, from ${S.rates.source === 'ecb' ? "the European Central Bank" : 'ExchangeRate-API'}. Any of ${CU.CODES.length} currencies. Stores still charge in their own currency.` : "Exchange rates have not arrived yet, so prices show in each store's own currency."}</span></div><button class="btn" data-curpick>${esc((S.settings.currency || 'auto') === 'store' ? "Store's own" : CU.nameOf(wantCur()) + ' (' + wantCur() + ')')}</button></div></div>
       <div class="set-card"><h3>Appearance</h3>
         <div class="set col"><div><b>Theme</b><span>Light, dark, or follow your ${web ? 'device' : 'computer'}.</span></div><div class="themes">${[['system', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(([k, n]) => `<button class="theme t-${k}${S.appearance === k ? ' on' : ''}" data-appear="${k}"><span class="tp"><i></i><i></i><i></i></span><b>${n}</b></button>`).join('')}</div></div>
         <div class="set"><div><b>Accent</b><span>Tints the small highlights: the selected screen, switches, stock and price drops.</span></div><div class="swatches">${ACCENTS.map(([n, c]) => `<button class="sw${S.accent === c ? ' on' : ''}" data-accent="${c}" title="${n}" style="--c:${c}"></button>`).join('')}</div></div>
@@ -767,6 +792,7 @@
       ${web ? '' : `<div class="set-card"><h3>General</h3>
         <div class="set"><div><b>Open at login</b><span>Drop starts quietly so prices and parcels stay fresh.</span></div>${tg('loginItem', st.loginItem)}</div></div>`}
       <div class="set-card"><h3>Your data</h3>
+        <div class="set"><div><b>What Drop learned</b><span>The kinds of things you look at, so Discover can show you more of them. It never leaves this ${web ? 'browser' : 'computer'}.</span></div><button class="btn btn-ghost" data-clear="taste">${I.trash}Clear what Drop learned</button></div>
         <div class="set"><div><b>Saved items</b><span>${plural(S.saved.length, 'item')} and their price history.</span></div><button class="btn btn-ghost" data-clear="saved">${I.trash}Clear</button></div>
         <div class="set"><div><b>Orders</b><span>${plural(S.orders.length, 'order')} and parcels.</span></div><button class="btn btn-ghost" data-clear="orders">${I.trash}Clear</button></div>
         ${web ? '' : `<div class="set"><div><b>Recently viewed</b><span>Products you looked at.</span></div><button class="btn btn-ghost" data-clear="recent">${I.trash}Clear</button></div>
@@ -774,7 +800,7 @@
         <div class="set"><div><b>Everything</b><span>Back to a fresh Drop.</span></div><button class="btn btn-warn" data-clear="all">${I.trash}Clear everything</button></div></div>
       <div class="set-card"><h3>About</h3>
         ${web ? `<div class="set"><div><b>Drop on the web</b><span>The Mac and Windows app also checks prices in the background, finds your orders by itself and opens every other store.</span></div><button class="btn btn-solid" data-web-dl>Get the app</button></div>` : `<div class="set"><div><b>Drop ${esc(S.info.version || '')}</b><span id="upd-line">Updates download in the background and install when you restart.</span></div><button class="btn" data-upd-check>${I.reload}Check for updates</button></div>`}
-        <div class="set"><div><b>What's new</b><span>See what changed in Drop ${esc(WHATS_NEW.version)}.</span></div><button class="btn" data-whatsnew>${I.spark}What's new</button></div>
+        <div class="set"><div><b>What's new</b><span>See what changed in Drop ${esc(WHATS_NEW.release || WHATS_NEW.version)}.</span></div><button class="btn" data-whatsnew>${I.spark}What's new</button></div>
         <div class="set"><div><b>Welcome tour</b><span>The quick tour from your first visit.</span></div><button class="btn" data-welcome>${I.gift}Play again</button></div>
         <div class="set"><div><b>Privacy</b><span>No account, no tracking, no servers. Drop only talks to the stores and carriers you open${web ? '' : ', plus GitHub to check for updates'}, and fetches the day's exchange rates once.</span></div></div></div>`;
     // 1.6: a sticky index of the sections on the left, the cards on the right
@@ -835,13 +861,12 @@
 
   // ---------- the intro: a simple first-run welcome and What's new, one overlay ----------
   // WHATS_NEW holds ONLY this version's changes. Rewrite it with every release.
-  const WHATS_NEW = { version: '1.6', lead: 'A whole new Drop.', sub: 'Every screen was rebuilt from the ground up, and every price now shows in your currency.', items: [
-    ['#0f8a63', I.home, 'Discover, like a magazine', 'A featured piece up top, your parcels and price drops side by side, a shelf of stores and a feed of large and small tiles.'],
-    ['#a8844c', I.search, 'A new way around', 'Sections across the top, and one search for products, stores and tracking numbers that opens with Cmd K (Ctrl K on Windows).'],
-    ['#2f55c9', I.stores, 'Stores and products, redrawn', 'Store pages open on a banner with their pieces, products get a large gallery and a buy panel that stays in view.'],
-    ['#b8456b', I.truck, 'Saved and Orders, reorganised', 'Your wishlist at a glance with price charts on every piece, and parcels as tickets with a tracking desk beside them.'],
-    ['#6a4fc4', I.spark, 'Everything moves', 'Buttons fill with colour from where your pointer comes in, cards lift, pictures lean in, and every screen, panel and dialog glides in. Settings, Motion turns it down.'],
-    ['#5c5a55', I.globe, 'Every price in your currency', 'Pick a currency in Settings or from any price. Drops are still measured in the store\'s own currency, so a moving rate never looks like a sale.'],
+  // version is the major.minor the screen belongs to; release is the exact version. It shows once per release, so a
+  // patch (1.6.1) shows its own changes to people who already saw 1.6.0's.
+  const WHATS_NEW = { version: '1.6', release: '1.6.1', lead: 'Sharper, smarter, everywhere.', sub: 'Every store logo redrawn sharp, a Discover that learns what you like, and every currency in the world.', fine: 'Version 1.6.1. What Drop learns stays on this computer.', items: [
+    ['#0f8a63', I.stores, 'Sharp store logos everywhere', 'Every store logo is now stored at four times the old size, from the best picture each store has, so they look crisp on any screen.'],
+    ['#6a4fc4', I.spark, 'Discover learns what you like', 'Look at more of one kind of thing and it shows you more of it, and things like it, all on this computer. Settings, Discover turns it off or clears it.'],
+    ['#a8844c', I.globe, 'Every currency in the world', 'Pick any of more than 150, and stores priced in any currency convert too.'],
   ] };
   function intro(kind = 'welcome') {
     const el = $('#intro');
@@ -853,10 +878,10 @@
     ];
     el.innerHTML = `<div class="in-stage">
         <div class="in-side"><div class="in-bag"><svg viewBox="0 0 64 64"><use href="#drop-mark"/></svg></div>
-          <div class="in-eye">${wn ? `What's new in Drop ${esc(WHATS_NEW.version)}` : 'Welcome to Drop'}</div>
+          <div class="in-eye">${wn ? `What's new in Drop ${esc(WHATS_NEW.release || WHATS_NEW.version)}` : 'Welcome to Drop'}</div>
           <h1 class="in-title">${wn ? esc(WHATS_NEW.lead) : 'Every store. Every parcel.'}</h1>
           <p class="in-lead">${wn ? esc(WHATS_NEW.sub) : 'Shop hundreds of stores in one place, save anything and watch its price, and track every parcel.'}</p>
-          <div class="in-fine">${wn ? `Version ${esc(WHATS_NEW.version)}. Every feature you had is still here, in a new place.` : `No account. Nothing leaves this ${WEB() ? 'browser' : 'computer'} except what you open.`}</div></div>
+          <div class="in-fine">${wn ? esc(WHATS_NEW.fine || `Version ${WHATS_NEW.version}.`) : `No account. Nothing leaves this ${WEB() ? 'browser' : 'computer'} except what you open.`}</div></div>
         <div class="in-main"><div class="in-cards">${items.map(([c, ic, t, d], i) => `<div class="in-card" style="--c:${c};--i:${i}"><em>${String(i + 1).padStart(2, '0')}</em><div><b>${t}</b><p>${d}</p></div><span>${ic}</span></div>`).join('')}</div>
           <button class="btn btn-solid big in-go" data-intro-done>${wn ? "Let's go" : 'Start shopping'}${I.fwd}</button></div>
       </div>`;
@@ -961,7 +986,7 @@
     if ('compare' in d && S.lastSearch) { const st = S.lastSearch.stores; const a = st[0] ? st[0].url : S.lastSearch.web, b = st[1] ? st[1].url : S.lastSearch.web; await G.openTab(a, { active: true }); await G.openTab(b, { active: true }); S.tabs.split = await G.split(true); go('shop'); return; }
     if (d.unpick) { S.searchStores = S.searchStores.filter(x => x !== d.unpick); G.setting('searchStores', S.searchStores).then(s => { S.settings = s; }); render(); return; }
     if (d.pick) { if (!S.searchStores.includes(d.pick)) S.searchStores = [...S.searchStores, d.pick].slice(0, 12); G.setting('searchStores', S.searchStores).then(s => { S.settings = s; }); render(); return; }
-    if (d.set) { const on = !t.classList.contains('on'); t.classList.toggle('on', on); S.settings = await G.setting(d.set, on); return; }
+    if (d.set) { const on = !t.classList.contains('on'); t.classList.toggle('on', on); S.settings = await G.setting(d.set, on); if (d.set === 'personalise') { S.because = null; S.feed = { cat: S.feed.cat, items: [], cursor: 0, done: false, loading: false, err: false }; } return; }
     if (d.every) { S.settings = await G.setting('priceEveryH', +d.every); render(); return; }
     if (d.engine) { S.settings = await G.setting('engine', d.engine); render(); return; }
     if (d.appear) { applyAppearance(d.appear); render(); return; }
@@ -969,8 +994,8 @@
     if (d.motion) { setMotion(d.motion); render(); return; }
     if ('checkNow' in d) { G.checkNow(); toast('Checking prices and parcels', 'info'); return; }
     if (d.clear) {
-      const what = { saved: 'every saved item', orders: 'every order', recent: 'recently viewed', site: 'every store sign-in and cart', all: 'everything in Drop' }[d.clear];
-      if (await dialog({ ic: '#e0445f', icon: I.trash, title: 'Clear ' + what + '?', lead: 'This cannot be undone.', buttons: [{ label: 'Cancel', cls: 'btn-ghost', value: false }, { label: 'Clear', cls: 'btn-warn', value: true }] })) { await G.clear(d.clear); if (d.clear === 'all') { S.favs = []; S.settings = await G.settings(); } toast('Cleared'); render(); }
+      const what = { taste: 'what Drop learned about your taste', saved: 'every saved item', orders: 'every order', recent: 'recently viewed', site: 'every store sign-in and cart', all: 'everything in Drop' }[d.clear];
+      if (await dialog({ ic: '#e0445f', icon: I.trash, title: 'Clear ' + what + '?', lead: 'This cannot be undone.', buttons: [{ label: 'Cancel', cls: 'btn-ghost', value: false }, { label: 'Clear', cls: 'btn-warn', value: true }] })) { await G.clear(d.clear); if (d.clear === 'taste' || d.clear === 'all') S.because = null; if (d.clear === 'all') { S.favs = []; S.settings = await G.settings(); } toast('Cleared'); render(); }
       return;
     }
     if ('clearRecent' in d) { await G.clear('recent'); return; }
@@ -1123,7 +1148,9 @@
       S.greeted = true;
       setTimeout(() => toast(`Updated to Drop ${u.justUpdated}`), 900);
       const vv = String(u.justUpdated).split('.').slice(0, 2).join('.');
-      if (vv === WHATS_NEW.version && !store.get('drop-seen-' + vv, false)) { store.set('drop-seen-' + vv, true); store.set('drop-welcomed', true); setTimeout(() => intro('whatsnew'), 1400); }
+      // once per release: 1.6.1 shows to people who saw 1.6.0's screen too (the key is the exact version)
+      const seenKey = 'drop-seen-' + (WHATS_NEW.release && String(u.justUpdated) === WHATS_NEW.release ? WHATS_NEW.release : vv);
+      if (vv === WHATS_NEW.version && !store.get(seenKey, false)) { store.set(seenKey, true); store.set('drop-welcomed', true); setTimeout(() => intro('whatsnew'), 1400); }
     }
   }
   G.onUpdater(renderUpd);
@@ -1147,7 +1174,7 @@
     G.updState().then(renderUpd).catch(() => {});
     G.ready();
     // first launch: the welcome; the first launch of a new version after an update: What's new (renderUpd)
-    if (!store.get('drop-welcomed', false)) { store.set('drop-welcomed', true); store.set('drop-seen-' + WHATS_NEW.version, true); setTimeout(() => intro('welcome'), 350); }
+    if (!store.get('drop-welcomed', false)) { store.set('drop-welcomed', true); store.set('drop-seen-' + WHATS_NEW.version, true); if (WHATS_NEW.release) store.set('drop-seen-' + WHATS_NEW.release, true); setTimeout(() => intro('welcome'), 350); }
     window.__drop = { go, render, S, currencyPicker, money, intro, toast, dialog, openOrderSheet, closeSheet, renderUpd, trackInput, openProduct, openNativeStore, back, loadFeed };
   })().catch(e => { console.warn('boot failed', e && e.message); G.ready(); });
 })();

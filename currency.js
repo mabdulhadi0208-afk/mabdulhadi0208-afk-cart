@@ -1,27 +1,79 @@
 'use strict';
 // Drop 1.5: every price in the currency you choose. Pure (UMD): used by main, the renderer, the web shim and the
-// unit tests. Rates come once a day from the ECB through frankfurter.dev (no key, no personal data sent), are kept
+// unit tests. Rates come once a day from open.er-api.com (the ECB's via frankfurter.dev as a fallback; no key, no personal data sent), are kept
 // with their date, and keep working offline. Conversion is for display only: price drops are still compared in the
 // store's own currency (src/prices.js).
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.DropCurrency = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
-  const URL = 'https://api.frankfurter.dev/v1/latest?base=USD';
+  // 1.6.1: every currency in the world. The rates come once a day from open.er-api.com (ExchangeRate-API's free,
+  // keyless feed: about 166 currencies, sends CORS headers, so the web version uses it too); the ECB rates through
+  // frankfurter.dev are the fallback for the ~30 currencies they cover.
+  const URL = 'https://open.er-api.com/v6/latest/USD';
+  const FALLBACK = 'https://api.frankfurter.dev/v1/latest?base=USD';
+  const SOURCES = [URL, FALLBACK];
   const DAY = 864e5;
-  const CURRENCIES = [
-    ['USD', 'US dollar'], ['EUR', 'Euro'], ['GBP', 'British pound'], ['JPY', 'Japanese yen'], ['CAD', 'Canadian dollar'], ['AUD', 'Australian dollar'],
-    ['CHF', 'Swiss franc'], ['CNY', 'Chinese yuan'], ['HKD', 'Hong Kong dollar'], ['SGD', 'Singapore dollar'], ['NZD', 'New Zealand dollar'], ['SEK', 'Swedish krona'],
-    ['NOK', 'Norwegian krone'], ['DKK', 'Danish krone'], ['PLN', 'Polish zloty'], ['CZK', 'Czech koruna'], ['HUF', 'Hungarian forint'], ['RON', 'Romanian leu'],
-    ['TRY', 'Turkish lira'], ['ILS', 'Israeli new shekel'], ['INR', 'Indian rupee'], ['KRW', 'South Korean won'], ['IDR', 'Indonesian rupiah'], ['MYR', 'Malaysian ringgit'],
-    ['PHP', 'Philippine peso'], ['THB', 'Thai baht'], ['MXN', 'Mexican peso'], ['BRL', 'Brazilian real'], ['ZAR', 'South African rand'], ['ISK', 'Icelandic krona'],
-  ];
-  const EURO = 'AT BE CY DE EE ES FI FR GR HR IE IT LT LU LV MT NL PT SI SK'.split(' ');
-  const REGION = { US: 'USD', GB: 'GBP', JP: 'JPY', CA: 'CAD', AU: 'AUD', CH: 'CHF', LI: 'CHF', CN: 'CNY', HK: 'HKD', SG: 'SGD', NZ: 'NZD', SE: 'SEK', NO: 'NOK', DK: 'DKK',
-    PL: 'PLN', CZ: 'CZK', HU: 'HUF', RO: 'RON', TR: 'TRY', IL: 'ILS', IN: 'INR', KR: 'KRW', ID: 'IDR', MY: 'MYR', PH: 'PHP', TH: 'THB', MX: 'MXN', BR: 'BRL', ZA: 'ZAR', IS: 'ISK' };
+  // every ISO 4217 currency in use (no funds, metals or retired codes)
+  const CODES = ('AED AFN ALL AMD ANG AOA ARS AUD AWG AZN BAM BBD BDT BGN BHD BIF BMD BND BOB BRL BSD BTN BWP BYN BZD CAD CDF CHF CLP CNY COP CRC CUP CVE CZK '
+    + 'DJF DKK DOP DZD EGP ERN ETB EUR FJD FKP GBP GEL GHS GIP GMD GNF GTQ GYD HKD HNL HTG HUF IDR ILS INR IQD IRR ISK JMD JOD JPY KES KGS KHR KMF KPW KRW KWD KYD KZT '
+    + 'LAK LBP LKR LRD LSL LYD MAD MDL MGA MKD MMK MNT MOP MRU MUR MVR MWK MXN MYR MZN NAD NGN NIO NOK NPR NZD OMR PAB PEN PGK PHP PKR PLN PYG QAR RON RSD RUB RWF '
+    + 'SAR SBD SCR SDG SEK SGD SHP SLE SOS SRD SSP STN SVC SYP SZL THB TJS TMT TND TOP TRY TTD TWD TZS UAH UGX USD UYU UZS VES VND VUV WST XAF XCD XCG XOF XPF YER ZAR ZMW ZWG').split(' ');
+  // the ones most people pick, shown first in the picker after this computer's own
+  const COMMON = 'USD EUR GBP JPY CAD AUD CHF CNY INR HKD SGD NZD SEK NOK DKK KRW MXN BRL AED SAR ZAR TRY PLN'.split(' ');
+  const NAMES = { USD: 'US dollar', EUR: 'Euro', GBP: 'British pound', JPY: 'Japanese yen', CNY: 'Chinese yuan', XCG: 'Caribbean guilder', ZWG: 'Zimbabwe gold', SLE: 'Sierra Leonean leone', VES: 'Venezuelan bolivar' };
+  // a usable BCP 47 tag from what the system says (en_US.UTF-8, C, POSIX): Intl throws on those, which left every
+  // currency named by its code (1.7 fix)
+  function tag(locale) {
+    const t = String(locale || '').split(/[.@]/)[0].replace(/_/g, '-');
+    if (!t || /^(c|posix)$/i.test(t)) return 'en';
+    try { return Intl.getCanonicalLocales(t)[0] || 'en'; } catch { return 'en'; }
+  }
+  let dn = null;
+  function nameOf(c, locale = 'en') {
+    locale = tag(locale);
+    if (NAMES[c] && /^en\b/.test(locale)) return NAMES[c];
+    try {
+      if (!dn || dn.l !== locale) dn = { l: locale, f: new Intl.DisplayNames([locale, 'en'], { type: 'currency' }) };
+      const n = dn.f.of(c);
+      if (n && n !== c) return n.charAt(0).toUpperCase() + n.slice(1);
+    } catch {}
+    return NAMES[c] || c;
+  }
+  function symbolOf(c, locale) {
+    locale = tag(locale);
+    try {
+      const p = new Intl.NumberFormat(locale || 'en', { style: 'currency', currency: c, currencyDisplay: 'narrowSymbol' }).formatToParts(1).find(x => x.type === 'currency');
+      return p ? p.value : c;
+    } catch { return c; }
+  }
+  const CURRENCIES = CODES.map(c => [c, nameOf(c)]);
+  const SET = new Set(CODES);
+  // where people live, and the currency they pay in (the euro area is added below)
+  const EURO = 'AD AT BE CY DE EE ES FI FR GR HR IE IT LT LU LV MC ME MT NL PT SI SK SM VA XK'.split(' ');
+  const REGION = {};
+  ('AE:AED AF:AFN AL:ALL AM:AMD AO:AOA AR:ARS AU:AUD AW:AWG AZ:AZN BA:BAM BB:BBD BD:BDT BG:BGN BH:BHD BI:BIF BM:BMD BN:BND BO:BOB BR:BRL BS:BSD BT:BTN BW:BWP '
+    + 'BY:BYN BZ:BZD CA:CAD CD:CDF CH:CHF LI:CHF CL:CLP CN:CNY CO:COP CR:CRC CU:CUP CV:CVE CZ:CZK DJ:DJF DK:DKK GL:DKK FO:DKK DO:DOP DZ:DZD EG:EGP ER:ERN ET:ETB FJ:FJD '
+    + 'FK:FKP GB:GBP GE:GEL GH:GHS GI:GIP GM:GMD GN:GNF GT:GTQ GY:GYD HK:HKD HN:HNL HT:HTG HU:HUF ID:IDR IL:ILS PS:ILS IN:INR IQ:IQD IR:IRR IS:ISK JM:JMD JO:JOD JP:JPY '
+    + 'KE:KES KG:KGS KH:KHR KM:KMF KP:KPW KR:KRW KW:KWD KY:KYD KZ:KZT LA:LAK LB:LBP LK:LKR LR:LRD LS:LSL LY:LYD MA:MAD MD:MDL MG:MGA MK:MKD MM:MMK MN:MNT MO:MOP '
+    + 'MR:MRU MU:MUR MV:MVR MW:MWK MX:MXN MY:MYR MZ:MZN NA:NAD NG:NGN NI:NIO NO:NOK NP:NPR NZ:NZD OM:OMR PA:PAB PE:PEN PG:PGK PH:PHP PK:PKR PL:PLN PY:PYG QA:QAR '
+    + 'RO:RON RS:RSD RU:RUB RW:RWF SA:SAR SB:SBD SC:SCR SD:SDG SE:SEK SG:SGD SH:SHP SL:SLE SO:SOS SR:SRD SS:SSP ST:STN SV:USD SY:SYP SZ:SZL TH:THB TJ:TJS TM:TMT '
+    + 'TN:TND TO:TOP TR:TRY TT:TTD TW:TWD TZ:TZS UA:UAH UG:UGX US:USD PR:USD EC:USD UY:UYU UZ:UZS VE:VES VN:VND VU:VUV WS:WST CM:XAF CF:XAF TD:XAF CG:XAF GQ:XAF '
+    + 'GA:XAF AG:XCD DM:XCD GD:XCD KN:XCD LC:XCD VC:XCD CW:XCG SX:XCG BJ:XOF BF:XOF CI:XOF GW:XOF ML:XOF NE:XOF SN:XOF TG:XOF PF:XPF NC:XPF WF:XPF YE:YER ZA:ZAR ZM:ZMW ZW:ZWG')
+    .split(' ').forEach(p => { const [r, c] = p.split(':'); REGION[r] = c; });
   for (const r of EURO) REGION[r] = 'EUR';
-  const known = (c) => CURRENCIES.some(x => x[0] === c);
-  const nameOf = (c) => (CURRENCIES.find(x => x[0] === c) || [c, c])[1];
+  const known = (c) => SET.has(c);
+  // the picker's list: this computer's currency, the common ones, then every other by name; q matches code, name or symbol
+  function pickerList(locale, first) {
+    const top = [...new Set([first, ...COMMON].filter(known))];
+    const rest = CODES.filter(c => !top.includes(c)).map(c => [c, nameOf(c, locale || 'en')]).sort((a, b) => a[1].localeCompare(b[1])).map(x => x[0]);
+    return [...top, ...rest].map(c => ({ code: c, name: nameOf(c, locale || 'en'), symbol: symbolOf(c, locale) }));
+  }
+  function matches(o, q) {
+    q = String(q || '').trim().toLowerCase();
+    if (!q) return true;
+    return o.code.toLowerCase().includes(q) || o.name.toLowerCase().includes(q) || (o.symbol && o.symbol.toLowerCase() === q) || (o.symbol && o.symbol.length > 1 && o.symbol.toLowerCase().includes(q));
+  }
 
   // the currency of a locale such as en-GB or de_DE (USD when the region is not known)
   function defaultCurrency(locale) {
@@ -34,14 +86,19 @@
     if (choice && choice !== 'auto' && known(choice)) return choice;
     return defaultCurrency(locale);
   }
-  // { base, date, rates, t } from the rates service's answer (null when it is not one)
+  // { base, date, rates, t } from a rates answer: open.er-api.com ({ result, base_code, time_last_update_unix, rates }),
+  // frankfurter.dev ({ base, date, rates }) or the currency-api mirror ({ date, usd: { eur: ... } }); null when it is not one
   function parseRates(j, t = Date.now()) {
-    if (!j || typeof j !== 'object' || !j.rates || typeof j.rates !== 'object') return null;
-    const base = /^[A-Z]{3}$/.test(j.base || '') ? j.base : 'USD';
+    if (!j || typeof j !== 'object' || j.result === 'error') return null;
+    let base = j.base || j.base_code, src = j.rates, date = j.date;
+    if (!src && j.usd && typeof j.usd === 'object') { base = 'USD'; src = {}; for (const [k, v] of Object.entries(j.usd)) src[k.toUpperCase()] = v; }
+    if (!src || typeof src !== 'object') return null;
+    if (!date && j.time_last_update_unix > 0) date = new Date(j.time_last_update_unix * 1000).toISOString().slice(0, 10);
+    base = /^[A-Z]{3}$/.test(base || '') ? base : 'USD';
     const rates = { [base]: 1 };
-    for (const [k, v] of Object.entries(j.rates)) if (/^[A-Z]{3}$/.test(k) && typeof v === 'number' && v > 0 && Number.isFinite(v)) rates[k] = v;
+    for (const [k, v] of Object.entries(src)) if (/^[A-Z]{3}$/.test(k) && typeof v === 'number' && v > 0 && Number.isFinite(v)) rates[k] = v;
     if (Object.keys(rates).length < 3) return null;
-    return { base, date: /^\d{4}-\d{2}-\d{2}$/.test(j.date || '') ? j.date : new Date(t).toISOString().slice(0, 10), rates, t };
+    return { base, date: /^\d{4}-\d{2}-\d{2}$/.test(date || '') ? date : new Date(t).toISOString().slice(0, 10), rates, t, source: j.base_code ? 'er-api' : j.usd ? 'currency-api' : 'ecb' };
   }
   // amount in `from` as `to`; null when either is unknown or there are no rates
   function convert(amount, from, to, R) {
@@ -70,7 +127,7 @@
     return { text: format(v, want, { ...opts, whole: false }), converted: true, original, cur: want };
   }
   // the daily rates: load() and save(r) keep them (a file, localStorage), fetchJSON(url) asks the service
-  function createRates({ fetchJSON, load, save, now = () => Date.now(), offline = false, fixed = null }) {
+  function createRates({ fetchJSON, load, save, now = () => Date.now(), offline = false, fixed = null, sources = SOURCES }) {
     let cur = fixed || (() => { try { return parseRates(load && load(), 0) && load(); } catch { return null; } })() || null;
     let inflight = null;
     const get = () => cur;
@@ -79,10 +136,12 @@
       if (!force && cur && now() - (cur.t || 0) < DAY) return cur;
       if (inflight) return inflight;
       inflight = (async () => {
-        try {
-          const r = parseRates(await fetchJSON(URL), now());
-          if (r) { cur = r; try { save && save(r); } catch {} }
-        } catch {}
+        // the full list first, then the ECB's for the currencies it has
+        for (const u of sources) {
+          let r = null;
+          try { r = parseRates(await fetchJSON(u), now()); } catch {}
+          if (r) { cur = r; try { save && save(r); } catch {} break; }
+        }
         inflight = null;
         return cur;
       })();
@@ -90,5 +149,5 @@
     }
     return { get, refresh };
   }
-  return { URL, CURRENCIES, defaultCurrency, resolve, parseRates, convert, format, display, createRates, nameOf, known, digits };
+  return { tag, URL, FALLBACK, SOURCES, CODES, COMMON, CURRENCIES, pickerList, matches, symbolOf, defaultCurrency, resolve, parseRates, convert, format, display, createRates, nameOf, known, digits };
 });

@@ -6,7 +6,7 @@
 (() => {
   const L = window.DropLib, SH = window.DropShopify, ST = L.stores, C = L.carriers, P = L.prices, O = L.orders;
   const ls = { get(k, d) { try { const v = localStorage.getItem('dropweb:' + k); return v == null ? d : JSON.parse(v); } catch { return d; } }, set(k, v) { try { localStorage.setItem('dropweb:' + k, JSON.stringify(v)); } catch {} } };
-  const DEFAULTS = { notifyDrops: true, notifyStock: true, notifyDelivery: true, priceEveryH: 6, autoOrders: false, engine: 'google', loginItem: false, collections: [], searchStores: [], minDropPct: 1, currency: 'auto' };
+  const DEFAULTS = { notifyDrops: true, notifyStock: true, notifyDelivery: true, priceEveryH: 6, autoOrders: false, engine: 'google', loginItem: false, collections: [], searchStores: [], minDropPct: 1, currency: 'auto', personalise: true };
   const ev = {}; const on = (ch) => (fn) => { (ev[ch] = ev[ch] || []).push(fn); return () => {}; };
   const emit = (ch, d) => (ev[ch] || []).forEach(f => { try { f(d); } catch {} });
   const saved = () => ls.get('saved', []), orders = () => ls.get('orders', []);
@@ -63,10 +63,17 @@
     }
     return saved();
   }
-  // 1.5: exchange rates, once a day from the ECB (frankfurter.dev answers any site), kept in localStorage with their date
+  // 1.5: exchange rates, once a day (1.6.1: open.er-api.com for every currency, the ECB's via frankfurter.dev as the
+  // fallback; both answer any site), kept in localStorage with their date
   const CU = window.DropCurrency;
   const rates = CU.createRates({ load: () => ls.get('rates', null), save: (r) => ls.set('rates', r), fetchJSON: async (u) => { const r = await fetch(u, { credentials: 'omit' }); return r.ok ? r.json() : null; } });
   setTimeout(() => rates.refresh().then(r => { if (r) emit('rates', r); }).catch(() => {}), 50);
+  // 1.6.1: taste, what the person looks at, kept in this browser's localStorage only (taste.js)
+  const TA = window.DropTaste;
+  const taste = TA.createTaste({ load: () => ls.get('taste', []), save: (ev) => ls.set('taste', ev) });
+  const sets = () => ({ ...DEFAULTS, ...ls.get('settings', {}) });
+  const catOfDomain = (d) => (ST.STORES.find(s => s.domain === d) || {}).cat || '';
+  const catOfItem = (p) => p.cat || catOfDomain(p.domain);
   const noApp = () => { throw new Error('That needs the Drop app'); };
   const nothing = async () => null;
 
@@ -102,8 +109,12 @@
     searchUrls: async (q, domains) => { const st = (domains || []).map(d => ST.STORES.find(s => s.domain === d)).filter(Boolean); return { web: ST.productSearchURL(q), engine: 'Google Shopping', stores: st.map(s => ({ domain: s.domain, name: s.name, url: ST.searchURL(s, q), own: !!s.search })) }; },
     external: async (u) => open(u), copy: async (s) => { try { await navigator.clipboard.writeText(String(s || '')); } catch {} },
     checkNow: async () => { await checkPrices(null); },
-    clear: async (what) => { if (what === 'saved' || what === 'all') setSaved([]); if (what === 'orders' || what === 'all') setOrders([]); if (what === 'all') { ls.set('favorites', []); ls.set('settings', {}); } return true; },
-    shopFeed: async (o = {}) => shop.feed({ domains: SH.feedOrder(ST.STORES, favs(), { cat: ST.CAT_IDS.has(o.cat) ? o.cat : '', day: today() }), cursor: Math.max(0, o.cursor | 0), want: 24, perStore: o.cat ? 6 : 4 }),
+    clear: async (what) => { if (what === 'saved' || what === 'all') setSaved([]); if (what === 'orders' || what === 'all') setOrders([]); if (what === 'taste' || what === 'all') taste.clear(); if (what === 'all') { ls.set('favorites', []); ls.set('settings', {}); } return true; },
+    shopFeed: async (o = {}) => { const P = sets().personalise ? taste.profile() : null, f = favs(); const r = await shop.feed({ domains: TA.orderStores(SH.feedOrder(ST.STORES, f, { cat: ST.CAT_IDS.has(o.cat) ? o.cat : '', day: today() }), P, { catOf: catOfDomain, keep: f.length }), cursor: Math.max(0, o.cursor | 0), want: 24, perStore: o.cat ? 6 : 4 }); return { ...r, items: TA.personalise(r.items, P, { catOf: catOfItem }) }; },
+    shopBecause: async () => { if (!sets().personalise) return null; const P = taste.profile(), kind = TA.topKind(P); if (!kind) return null; const got = await Promise.all(TA.shelfStores(ST.STORES, P, kind, { n: 8, seed: today() }).map(d => shop.products(d, 1, 30).catch(() => null))); const items = TA.shelf(got.flat().filter(Boolean), P, kind, { n: 12, catOf: catOfItem }); return items.length >= 3 ? { kind, label: TA.label(kind), items } : null; },
+    tasteNote: async (p, how) => (sets().personalise && p ? taste.note(p, ['view', 'save', 'buy'].includes(how) ? how : 'view', catOfDomain(p.domain)) : 0),
+    tasteClear: async () => taste.clear(),
+    tasteState: async () => { const P = taste.profile(); return { on: !!sets().personalise, events: taste.events().length, kinds: TA.top(P.kinds, 5), top: TA.topKind(P) }; },
     shopStore: async (domain, page = 1) => { if (!shopifyStore(domain)) throw new Error('Not a Shopify store'); const items = await shop.products(domain, Math.max(1, page | 0), 30); return { items: items || [], more: !!(items && items.length >= 30), failed: !items }; },
     shopProduct: async (domain, handle) => (shopifyStore(domain) ? shop.product(domain, String(handle || '')) : null),
     shopSearch: async (q, domain) => { q = String(q || '').trim().slice(0, 80); if (!q) return []; if (domain) return shopifyStore(domain) ? shop.storeSearch(domain, q) : []; return shop.search(q, SH.searchOrder(ST.STORES, favs(), 8), 4); },
