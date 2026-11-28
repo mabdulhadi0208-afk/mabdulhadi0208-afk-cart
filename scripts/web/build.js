@@ -22,6 +22,7 @@ const cp = (from, to) => fs.copyFileSync(path.join(root, from), path.join(out, t
 for (const f of ['app.css', 'app.js', 'jelly.js']) cp('src/ui/' + f, f);
 cp('src/shopify.js', 'shopify.js');
 cp('src/currency.js', 'currency.js');
+cp('src/taste.js', 'taste.js');
 fs.mkdirSync(path.join(out, 'fonts'), { recursive: true });
 for (const f of fs.readdirSync(path.join(root, 'src/ui/fonts'))) fs.copyFileSync(path.join(root, 'src/ui/fonts', f), path.join(out, 'fonts', f));
 cp('scripts/web/shim.js', 'shim.js');
@@ -60,8 +61,9 @@ const head = `<meta http-equiv="Content-Security-Policy" content="default-src 's
   <meta name="twitter:card" content="summary_large_image">`;
 html = html.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>\s*<meta name="viewport"[^>]*>\s*<title>Drop<\/title>/, head);
 html = html.replace('<link rel="stylesheet" href="app.css">', '<link rel="stylesheet" href="app.css">\n  <link rel="stylesheet" href="web.css">');
-html = html.replace('  <script src="../shopify.js"></script>', '  <script src="lib.js"></script>\n  <script src="shopify.js"></script>\n  <script src="currency.js"></script>\n  <script src="shim.js"></script>');
+html = html.replace('  <script src="../shopify.js"></script>', '  <script src="lib.js"></script>\n  <script src="shopify.js"></script>\n  <script src="currency.js"></script>\n  <script src="taste.js"></script>\n  <script src="shim.js"></script>');
 html = html.replace('  <script src="../currency.js"></script>\n', '');
+html = html.replace('  <script src="../taste.js"></script>\n', '');
 html = html.replace('<body>', '<body class="web">');
 if (!html.includes('shim.js') || !html.includes('canonical')) throw new Error('index.html did not take the web head');
 fs.writeFileSync(path.join(out, 'index.html'), html);

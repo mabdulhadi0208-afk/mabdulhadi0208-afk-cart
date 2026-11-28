@@ -4,7 +4,8 @@
 1. Generic icons: a picture shared by 3 or more stores of different brands is a host's default icon (an empty-shop
    placeholder and the like), not the store's logo, so those copies are dropped and the store is fetched again later.
 2. Tiny marks: a logo that fills less than 70% of its square is cropped to its mark and re-centred, so it reads at
-   the size Drop draws it.
+   the size Drop draws it. Logos are kept at their own size (512 px since 1.6.1); the mark is re-centred at 112/128
+   of it. fetch.py already does both while it picks, so this is for logos added by hand.
 
 Usage: python3 scripts/logos/tidy.py
 """
@@ -47,10 +48,11 @@ def trim():
         w, h = box[2] - box[0], box[3] - box[1]
         if max(w, h) >= 0.7 * im.size[0]: continue
         mark = im.crop(box)
-        k = 112 / max(w, h)
+        S = im.size[0]
+        k = round(S * 112 / 128) / max(w, h)
         mark = mark.resize((max(1, round(w * k)), max(1, round(h * k))), Image.LANCZOS)
-        c = Image.new('RGBA', (128, 128), (0, 0, 0, 0)); c.paste(mark, ((128 - mark.size[0]) // 2, (128 - mark.size[1]) // 2), mark)
-        c.save(p, 'WEBP', quality=88, method=6); n += 1
+        c = Image.new('RGBA', (S, S), (0, 0, 0, 0)); c.paste(mark, ((S - mark.size[0]) // 2, (S - mark.size[1]) // 2), mark)
+        c.save(p, 'WEBP', quality=85, method=6); n += 1
     return n
 
 if __name__ == '__main__':

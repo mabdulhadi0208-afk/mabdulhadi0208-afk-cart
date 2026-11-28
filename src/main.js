@@ -16,6 +16,7 @@ const O = require('./orders');
 const ST = require('./stores');
 const SH = require('./shopify');
 const CU = require('./currency');
+const TA = require('./taste');
 
 const IS_MAC = process.platform === 'darwin';
 const IS_WIN = process.platform === 'win32';
@@ -40,7 +41,7 @@ process.on('unhandledRejection', e => U.log('UNHANDLED', e));
 
 // ---------------------------------------------------------------- data
 DB.setDir(path.join(app.getPath('userData'), 'data'));
-const DEFAULTS = { notifyDrops: true, notifyStock: true, notifyDelivery: true, priceEveryH: 6, autoOrders: true, engine: 'google', loginItem: false, collections: [], searchStores: [], minDropPct: 1, currency: 'auto' };
+const DEFAULTS = { notifyDrops: true, notifyStock: true, notifyDelivery: true, priceEveryH: 6, autoOrders: true, engine: 'google', loginItem: false, collections: [], searchStores: [], minDropPct: 1, currency: 'auto', personalise: true };
 const settings = DB.doc('settings', DEFAULTS);
 const savedDoc = DB.doc('saved', []);
 const ordersDoc = DB.doc('orders', []);
@@ -469,7 +470,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 
 // ---------------------------------------------------------------- exchange rates (1.5): once a day, kept on disk, display only
 // The self test, screenshots and perf use fixed test rates and never reach the rates service.
-const TEST_RATES = { base: 'USD', date: '2026-11-27', t: Date.now(), rates: { USD: 1, EUR: 0.9127, GBP: 0.7621, JPY: 159.54, CAD: 1.4245, AUD: 1.4996, CHF: 0.8357, INR: 93, SEK: 10.229 } };
+const TEST_RATES = { base: 'USD', date: '2026-11-27', t: Date.now(), rates: { USD: 1, EUR: 0.9127, GBP: 0.7621, JPY: 159.54, CAD: 1.4245, AUD: 1.4996, CHF: 0.8357, INR: 93, SEK: 10.229, AED: 3.6725, SAR: 3.75, KWD: 0.3071, BHD: 0.376, NGN: 1531.2 } };
 const ratesFile = () => path.join(app.getPath('userData'), 'rates.json');
 const rates = CU.createRates({
   fixed: SELFTEST || HOOKED || process.env.DROP_SHOPIFY_BASE ? TEST_RATES : null, offline: OFFLINE,
@@ -576,9 +577,29 @@ let feedWarm = null;
 function feedPage(o = {}) {
   const cat = ST.CAT_IDS.has(o.cat) ? o.cat : '', cursor = Math.max(0, o.cursor | 0);
   if (feedWarm && !cat && !cursor) { const p = feedWarm; feedWarm = null; return p; }
-  const domains = SH.feedOrder(ST.STORES, favDoc.get(), { cat, day: today() });
-  return shop.feed({ domains, cursor, want: 24, perStore: cat ? 6 : 4 }).then(r => ({ ...r, ns: process.env.DROP_SHOPIFY_BASE || '' }));
+  // 1.6.1: with Personalise Discover on, the stores and the products lean toward what the person looks at (taste.js)
+  const P = S().personalise ? taste.profile() : null, favs = favDoc.get();
+  const domains = TA.orderStores(SH.feedOrder(ST.STORES, favs, { cat, day: today() }), P, { catOf: catOfDomain, keep: favs.length });
+  return shop.feed({ domains, cursor, want: 24, perStore: cat ? 6 : 4 }).then(r => ({ ...r, items: TA.personalise(r.items, P, { catOf: catOfItem }), ns: process.env.DROP_SHOPIFY_BASE || '' }));
 }
+// ---------------------------------------------------------------- taste (1.6.1): what the person looks at, on this computer only
+const tasteFile = () => path.join(app.getPath('userData'), 'taste.json');
+const taste = TA.createTaste({ load: () => JSON.parse(fs.readFileSync(tasteFile(), 'utf8')), save: (ev) => fs.promises.writeFile(tasteFile(), JSON.stringify(ev)).catch(() => {}) });
+const catOfDomain = (d) => (ST.STORES.find(s => s.domain === d) || {}).cat || '';
+const catOfItem = (p) => p.cat || catOfDomain(p.domain);
+h('taste:note', (p, how) => { if (!S().personalise || !p || typeof p !== 'object') return 0; const q = { key: String(p.key || ''), title: String(p.title || ''), type: String(p.type || ''), tags: Array.isArray(p.tags) ? p.tags.slice(0, 12).map(String) : [], domain: String(p.domain || ''), cat: String(p.cat || '') }; return taste.note(q, ['view', 'save', 'buy'].includes(how) ? how : 'view', catOfDomain(q.domain)); });
+h('taste:clear', () => taste.clear());
+h('taste:state', () => { const P = taste.profile(); return { on: !!S().personalise, events: taste.events().length, kinds: TA.top(P.kinds, 5), top: TA.topKind(P) }; });
+// "Because you looked at X": more of the top kind from other stores, and kinds like it
+h('shop:because', async () => {
+  if (!S().personalise) return null;
+  const P = taste.profile(), kind = TA.topKind(P);
+  if (!kind) return null;
+  const domains = TA.shelfStores(ST.STORES, P, kind, { n: 10, seed: today() });
+  const got = await Promise.all(domains.map(d => shop.products(d, 1, 30).catch(() => null)));
+  const items = TA.shelf(got.flat().filter(Boolean), P, kind, { n: 12, catOf: catOfItem });
+  return items.length >= 3 ? { kind, label: TA.label(kind), items } : null;
+});
 function warmFeed() { if (SELFTEST || (OFFLINE && !process.env.DROP_SHOPIFY_BASE)) return; feedWarm = feedPage({}); feedWarm.catch(() => { feedWarm = null; }); }
 h('shop:feed', (o = {}) => feedPage(o));
 h('shop:store', async (domain, page = 1) => {
@@ -608,6 +629,7 @@ h('clear', async (what) => {
   if (what === 'saved' || what === 'all') savedDoc.set([]);
   if (what === 'orders' || what === 'all') ordersDoc.set([]);
   if (what === 'recent' || what === 'all') recentDoc.set([]);
+  if (what === 'taste' || what === 'all') taste.clear();
   if (what === 'site' || what === 'all') { await shopSession().clearStorageData(); await shopSession().clearCache(); }
   if (what === 'all') { favDoc.set([]); settings.set({ ...DEFAULTS }); }
   pushSaved(); pushOrders(); send('recent', recentDoc.get()); pushTabs();

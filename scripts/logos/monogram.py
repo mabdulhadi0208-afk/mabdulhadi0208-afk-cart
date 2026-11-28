@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Give every store that still has no logo in src/ui/logos a monogram: the first letter of its name on a gradient
-tile, coloured the same way Drop colours its letter tiles (hue from the domain). Run it after fetch.py and tidy.py;
-a later fetch.py run replaces a monogram once the store's real logo can be had (delete the monogram first).
+tile, coloured the same way Drop colours its letter tiles (hue from the domain), drawn at 512 px (no downscale) so
+it is crisp on Retina screens. Run it after fetch.py and tidy.py: fetch.py leaves out every store whose best real
+picture is under 96 px, and this gives it a monogram instead of a blurry upscale. `fetch.py --all` redoes every store,
+monograms included.
 
-Usage: python3 scripts/logos/monogram.py   (needs Pillow and a bold font, Inter Display Bold by default)
+Usage: python3 scripts/logos/monogram.py [--size N]   (needs Pillow and a bold font, Inter Display Bold by default)
 """
-import os, re, json, subprocess, colorsys
+import os, re, sys, json, subprocess, colorsys
 from PIL import Image, ImageDraw, ImageFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -22,8 +24,10 @@ def hsl(h, s, l):
     r, g, b = colorsys.hls_to_rgb(h / 360, l, s)
     return (round(r * 255), round(g * 255), round(b * 255), 255)
 
+SIZE = int(sys.argv[sys.argv.index('--size') + 1]) if '--size' in sys.argv else 512
+
 def tile(host, name):
-    S = 512
+    S = SIZE
     h = hue(host)
     a, b = hsl(h, .74, .62), hsl((h + 36) % 360, .70, .44)
     im = Image.new('RGBA', (S, S))
@@ -44,7 +48,7 @@ def tile(host, name):
     x, y = (S - (box[2] - box[0])) / 2 - box[0], (S - (box[3] - box[1])) / 2 - box[1]
     d.text((x, y + S * .012), ch, font=font, fill=(0, 0, 0, 50))
     d.text((x, y), ch, font=font, fill=(255, 255, 255, 255))
-    return im.resize((128, 128), Image.LANCZOS)
+    return im
 
 def main():
     stores = json.loads(subprocess.check_output(['node', '-e', "process.stdout.write(JSON.stringify(require('./src/stores').STORES.map(s => [s.domain, s.name])))"], cwd=ROOT))
@@ -54,7 +58,7 @@ def main():
         host = host[4:] if host.startswith('www.') else host
         p = os.path.join(DIR, host + '.webp')
         if os.path.exists(p): continue
-        tile(host, name).save(p, 'WEBP', quality=90, method=6); made.append(host)
+        tile(host, name).save(p, 'WEBP', quality=85, method=6); made.append(host)
     print('monograms made:', len(made), ' '.join(made))
 
 if __name__ == '__main__': main()

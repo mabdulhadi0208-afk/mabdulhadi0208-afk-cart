@@ -227,6 +227,98 @@ T('currency', () => {
   eq([CU.defaultCurrency('en-GB'), CU.defaultCurrency('de-DE'), CU.defaultCurrency('ja_JP'), CU.defaultCurrency('en'), CU.defaultCurrency('xx-ZZ')], ['GBP', 'EUR', 'JPY', 'USD', 'USD'], 'locale to currency');
   eq([CU.resolve('auto', 'fr-FR'), CU.resolve('store', 'fr-FR'), CU.resolve('CHF', 'fr-FR'), CU.resolve('NOPE', 'en-GB')], ['EUR', '', 'CHF', 'GBP'], 'the choice resolves');
 });
+T('currency: every currency (1.6.1)', () => {
+  const CU = require('../src/currency');
+  const er = { result: 'success', base_code: 'USD', time_last_update_unix: 1795824151, rates: { USD: 1, AED: 3.6725, SAR: 3.75, KWD: 0.3071, JPY: 155.2, EUR: 0.92 } };
+  const R = CU.parseRates(er, 1);
+  eq([R.base, R.date, R.rates.AED, R.source], ['USD', '2026-11-28', 3.6725, 'er-api'], 'open.er-api.com answer read, date from its update time');
+  eq(CU.parseRates({ result: 'error', 'error-type': 'quota' }), null, 'an er-api error is not rates');
+  const mirror = CU.parseRates({ date: '2026-11-28', usd: { eur: 0.92, aed: 3.67, kwd: 0.307 } });
+  eq([mirror.rates.EUR, mirror.rates.KWD, mirror.source], [0.92, 0.307, 'currency-api'], 'the currency-api mirror shape is read too');
+  ok(Math.abs(CU.convert(100, 'AED', 'SAR', R) - 102.110) < 0.01, 'a store priced in dirhams converts to riyals');
+  eq(CU.format(1.2345, 'KWD', { locale: 'en-US', whole: false }).replace(/\s/g, ' '), 'KWD 1.235', 'three decimals for the Kuwaiti dinar');
+  eq(CU.format(1500.4, 'JPY', { locale: 'en-US', whole: false }), '¥1,500', 'no decimals for the yen');
+  eq(CU.digits('BHD'), 3, 'Bahraini dinar has three decimals');
+  const L = CU.pickerList('en-US', 'AED');
+  ok(L.length >= 150 && CU.CODES.length >= 150, `the picker lists every currency (${L.length})`);
+  eq(L.slice(0, 3).map(o => o.code), ['AED', 'USD', 'EUR'], "this computer's currency first, then the common ones");
+  eq(new Set(L.map(o => o.code)).size, L.length, 'no currency twice');
+  ok(L.every(o => o.name && o.name !== o.code), 'every currency has a name');
+  eq(L.filter(o => CU.matches(o, '₹')).map(o => o.code), ['INR'], 'search by symbol');
+  ok(L.filter(o => CU.matches(o, 'dirham')).some(o => o.code === 'AED'), 'search by name');
+  eq(L.filter(o => CU.matches(o, 'kwd')).map(o => o.code), ['KWD'], 'search by code');
+  eq([CU.defaultCurrency('ar-SA'), CU.defaultCurrency('es-AR'), CU.defaultCurrency('en-NG'), CU.defaultCurrency('fr-SN')], ['SAR', 'ARS', 'NGN', 'XOF'], 'every region has its currency');
+  eq(CU.resolve('KWD', 'en-US'), 'KWD', 'an exotic choice is kept');
+});
+T('taste: Discover learns what you like (1.6.1)', () => {
+  const TA = require('../src/taste');
+  eq(TA.kindOf({ title: "Men's Wool Runner NZ Mid", type: 'Shoes' }).kind, 'running shoes', 'kind from the title');
+  eq(TA.kindOf({ title: 'Vitamin C Serum 30ml' }).kind, 'serums', 'the head noun wins (a serum, not a vitamin)');
+  eq(TA.kindOf({ title: 'Linen Table Lamp' }).kind, 'lamps', 'a table lamp is a lamp');
+  eq(TA.kindOf({ title: 'The Weekender', type: 'Duffel Bags' }).kind, 'bags', 'kind from the product type');
+  eq(TA.kindOf({ title: 'The Weekender', type: '', tags: ['backpack', 'allbirds::cfId => x'] }).kind, 'backpacks', 'kind from the tags, junk tags ignored');
+  eq(TA.kindOf({ title: 'Mystery', type: '' }, 'home').kind, 'home', "else the store's category");
+  ok(TA.related('sneakers').includes('boots') && TA.related('sneakers').includes('running shoes') && !TA.related('sneakers').includes('sneakers'), 'sneakers lead to boots and running shoes');
+  ok(!TA.related('serums').includes('boots'), 'related kinds stay in their family');
+  // scoring and weights
+  const D = 864e5, now = 100 * D;
+  let ev = [];
+  const mk = (i, title, domain, cat) => ({ key: domain + '/' + i, title, domain, cat });
+  ev = TA.note(ev, mk(1, 'Court Sneaker', 'a.com', 'shoes'), 'view', { now });
+  ev = TA.note(ev, mk(1, 'Court Sneaker', 'a.com', 'shoes'), 'view', { now: now + 1000 });
+  eq(ev.length, 1, 'a second look within the hour adds nothing');
+  ev = TA.note(ev, mk(2, 'Canvas Sneaker', 'b.com', 'shoes'), 'save', { now });
+  ev = TA.note(ev, mk(3, 'Desk Lamp', 'c.com', 'home'), 'view', { now });
+  let P = TA.profile(ev, now);
+  eq([P.kinds.sneakers, P.kinds.lamps], [4, 1], 'a view counts 1, a save 3');
+  ev = TA.note(ev, mk(4, 'Desk Lamp', 'c.com', 'home'), 'buy', { now });
+  eq(TA.profile(ev, now).kinds.lamps, 6, 'a Buy click counts 5');
+  ok(Math.abs(TA.profile(ev, now + 14 * D).kinds.sneakers - 2) < 1e-9, 'weights halve in 14 days');
+  ok(!TA.profile(ev, now + 400 * D).total, 'and fade away');
+  let many = []; for (let i = 0; i < 500; i++) many = TA.note(many, mk(i, 'Tee', 'a.com', 'clothing'), 'view', { now: i * 4e6 });
+  eq(many.length, TA.MAX, 'the history is capped');
+  P = TA.profile(ev.slice(0, 3), now);
+  ok(TA.score({ title: 'High Top Sneaker' }, P) > TA.score({ title: 'Chelsea Boot' }, P) && TA.score({ title: 'Chelsea Boot' }, P) > TA.score({ title: 'Face Serum' }, P), 'the same kind scores most, a related kind next, others least');
+  eq(TA.topKind(P), 'sneakers', 'the top kind');
+  eq(TA.topKind(TA.profile([], now)), '', 'nothing learned: no top kind');
+  // the feed: leans in, stays varied
+  const kinds = ['Sneaker', 'Lamp', 'Serum', 'Hoodie', 'Mug', 'Candle', 'Boot', 'Jacket', 'Watch', 'Tote Bag'];
+  const items = []; for (let i = 0; i < 40; i++) items.push({ key: 'x' + i, title: 'Item ' + kinds[i % 10], domain: 's' + (i % 7) + '.com', image: 'i' });
+  const P2 = TA.profile([0, 1, 2, 3, 4].map(i => ({ t: now, w: 1, key: 'seen' + i, k: 'sneakers', c: '', s: 's0.com', g: [] })).concat([{ t: now, w: 1, key: 'x0', k: 'sneakers', c: '', s: '', g: [] }]), now);
+  const out = TA.personalise(items, P2);
+  ok(out.length === 39 && !out.some(p => p.key === 'x0'), 'products already seen are not repeated');
+  const before = TA.share(items.slice(0, 10), 'sneakers'), after = TA.share(out.slice(0, 10), 'sneakers');
+  ok(after > before, `the top of the feed leans toward sneakers (${before} to ${after})`);
+  const top10 = out.slice(0, 10).map(p => TA.kindOf(p).kind);
+  ok(new Set(top10).size >= 4, `the top of the feed stays varied (${new Set(top10).size} kinds in 10)`);
+  const wild = out.filter(p => !['sneakers', ...TA.related('sneakers')].includes(TA.kindOf(p).kind)).length / out.length;
+  ok(wild >= 0.3, `about 30% or more is exploration (${Math.round(wild * 100)}%)`);
+  const first20 = out.slice(0, 20); const ex = first20.filter((p, i) => Math.floor((i + 1) * 0.3) > Math.floor(i * 0.3)).filter(p => !['sneakers'].includes(TA.kindOf(p).kind)).length;
+  eq(ex, 6, 'every exploration slot in the first 20 holds something else');
+  eq(TA.personalise(items, TA.profile([], now)), items, 'nothing learned: the feed is unchanged');
+  eq(TA.personalise(items, null), items, 'personalise off: the feed is unchanged');
+  const doms = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'];
+  const ord = TA.orderStores(doms, TA.profile([{ t: now, w: 3, key: 'k', k: 'lamps', c: 'home', s: 'h', g: [] }], now), { catOf: (d) => ('hj'.includes(d) ? 'home' : 'x'), keep: 1 });
+  ok(ord[0] === 'a' && ord.indexOf('h') < 3 && ord.indexOf('j') < 4 && ord.length === 10 && new Set(ord).size === 10, `followed stores stay first, then stores that sell it (${ord.join('')})`);
+  // the shelf
+  const pool = [
+    { key: 'a/1', title: 'Court Sneaker', domain: 'a.com', image: 'i' }, { key: 'd/1', title: 'Retro Sneaker', domain: 'd.com', image: 'i' }, { key: 'e/1', title: 'Trail Sneaker', domain: 'e.com', image: 'i' },
+    { key: 'd/2', title: 'Chelsea Boot', domain: 'd.com', image: 'i' }, { key: 'e/2', title: 'Running Shoe', domain: 'e.com', image: 'i' }, { key: 'e/3', title: 'Face Serum', domain: 'e.com', image: 'i' },
+    { key: 'a.com/1', title: 'Court Sneaker', domain: 'a.com', image: 'i' },
+  ];
+  const sh = TA.shelf(pool, P, 'sneakers');
+  ok(sh.length === 5 && !sh.some(p => p.key === 'a.com/1') && !sh.some(p => /Serum/.test(p.title)), 'the shelf: more of the kind and kinds like it, nothing seen, nothing unrelated');
+  ok(sh.some(p => /Boot|Running/.test(p.title)) && new Set(sh.map(p => p.domain)).size >= 2, 'the shelf mixes related kinds and stores');
+  eq(sh[0].domain === 'a.com', false, 'other stores come before the one it was seen in');
+  const st = TA.shelfStores([{ domain: 'a.com', cat: 'shoes', shopify: true }, { domain: 'z.com', cat: 'shoes', shopify: true }, { domain: 'y.com', cat: 'beauty', shopify: true }], P, 'sneakers', { seed: 'x' });
+  ok(st[0] === 'z.com' && !st.includes('y.com'), 'shelf stores: the kind\'s categories, unopened stores first');
+  // the history keeps itself
+  let disk = null; const t = TA.createTaste({ load: () => disk, save: (e) => { disk = e; }, now: () => now });
+  t.note(mk(9, 'Sneaker', 'a.com', 'shoes'), 'view'); eq(disk.length, 1, 'kept on disk');
+  eq(TA.createTaste({ load: () => disk }).events().length, 1, 'read back on the next start');
+  t.clear(); eq([disk.length, t.profile().total], [0, 0], 'Clear what Drop learned empties it');
+  eq(TA.createTaste({ load: () => { throw new Error('bad'); } }).events(), [], 'a broken file starts fresh');
+});
 async function ratesTests() {
   const CU = require('../src/currency');
   let disk = null, calls = 0, t = 5 * 864e5, answer = { base: 'USD', date: '2026-11-27', rates: { EUR: 0.9, GBP: 0.8 } };
@@ -235,9 +327,14 @@ async function ratesTests() {
   await r.refresh(); eq([calls, disk && disk.rates.EUR, r.get().t], [1, 0.9, t], 'fetched and kept on disk with the time');
   await r.refresh(); eq(calls, 1, 'not fetched again the same day');
   r = mk(); eq(r.get() && r.get().rates.GBP, 0.8, 'a new start reads the kept rates');
-  t += 2 * 864e5; answer = 'fail'; await r.refresh(); eq([calls, r.get().rates.EUR], [2, 0.9, ], 'offline: the last rates stay');
+  t += 2 * 864e5; answer = 'fail'; await r.refresh(); eq([calls, r.get().rates.EUR], [3, 0.9, ], 'offline: the last rates stay (both sources tried)');
   answer = { base: 'USD', date: '2026-11-29', rates: { EUR: 0.95, GBP: 0.8 } }; await r.refresh(); eq(r.get().rates.EUR, 0.95, 'the next day takes new rates');
   const off = mk({ offline: true }); const c0 = calls; await off.refresh(); eq(calls, c0, 'offline mode never fetches');
+  // 1.6.1: the full list first, the ECB's as the fallback
+  { let asked = []; const fb = CU.createRates({ load: () => null, save: () => {}, now: () => 1, fetchJSON: async (u) => { asked.push(u); if (u === CU.URL) throw new Error('down'); return { base: 'USD', date: '2026-11-28', rates: { EUR: 0.9, GBP: 0.8 } }; } });
+    await fb.refresh(); eq([asked, fb.get() && fb.get().source], [[CU.URL, CU.FALLBACK], 'ecb'], 'er-api down: the ECB rates are the fallback');
+    asked = []; const pr = CU.createRates({ load: () => null, save: () => {}, now: () => 1, fetchJSON: async (u) => { asked.push(u); return { result: 'success', base_code: 'USD', rates: { USD: 1, AED: 3.67, EUR: 0.9 } }; } });
+    await pr.refresh(); eq([asked.length, pr.get().rates.AED], [1, 3.67], 'er-api up: one request, every currency'); }
   const fx = mk({ fixed: { base: 'USD', date: 'x', rates: { USD: 1, EUR: 2 } } }); await fx.refresh(); eq([calls, fx.get().rates.EUR], [c0, 2], 'fixed test rates never fetch');
 }
 T('no emojis anywhere in the app', () => {

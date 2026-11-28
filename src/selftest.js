@@ -25,10 +25,15 @@ function server() {
       const fx = (n) => JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8').replace(/https:\/\/cdn\.shopify\.com\/[^"]+/g, `http://127.0.0.1:${srv.address().port}/img/throw.svg`));
       const send = (j) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(j)); };
       if (m[1] === 'www.closedshop.com') { res.writeHead(404); return res.end(); }
-      if (m[2] === '/products.json') return send(+u.searchParams.get('page') > 1 ? { products: [] } : fx('shopify-products.json'));
+      // 1.6.1: a third of the fake stores sell lamps and a third hoodies (same handles and variants), so Discover has
+      // kinds of things to learn from
+      const flavor = [...m[1]].reduce((a, c) => a + c.charCodeAt(0), 0) % 3;
+      const kinds = [null, ['Linen Table Lamp', 'Arc Floor Lamp', 'Lamps'], ['Heavyweight Hoodie', 'Zip Hoodie', 'Hoodies']][flavor];
+      const dress = (p, i) => (kinds ? { ...p, title: kinds[i % 2] + ' ' + (i + 1), product_type: kinds[2] } : p);
+      if (m[2] === '/products.json') return send(+u.searchParams.get('page') > 1 ? { products: [] } : { products: fx('shopify-products.json').products.map(dress) });
       if (m[2] === '/meta.json') return send(fx('shopify-meta.json'));
       if (m[2] === '/search/suggest.json') return send(fx('shopify-suggest.json'));
-      if (/^\/products\/[\w-]+\.json$/.test(m[2])) { const h = m[2].slice(10, -5); const p = fx('shopify-products.json').products.find(x => x.handle === h); if (p) return send({ product: p }); }
+      if (/^\/products\/[\w-]+\.json$/.test(m[2])) { const h = m[2].slice(10, -5); const all = fx('shopify-products.json').products, i = all.findIndex(x => x.handle === h); if (i >= 0) return send({ product: dress(all[i], i) }); }
     }
     res.writeHead(404); res.end('not found');
   });
@@ -165,6 +170,26 @@ async function run(ctx) {
     check(ctx.savedDoc.get().every(x => !x.shopify || x.currency === 'USD'), 'saved items keep the store currency');
     await ui(`window.__drop.S.settings = await window.drop.setting('currency', 'store'); window.__drop.render()`);
     check(await waitFor(() => js(`!document.querySelector('#feed .cv') && /\$/.test(document.querySelector('#feed .pc-pr').textContent)`), 4000, 'store currency'), "Store's own currency shows the store price");
+  });
+  // 1.6.1: open a few lamps; the Discover shelf for lamps appears and the feed leans toward them
+  await T('taste', async () => {
+    await js(`window.drop.tasteClear()`);
+    const kindShare = (items) => items.length ? items.slice(0, 12).filter(p => /Lamp/.test(p.title)).length / Math.min(12, items.length) : 0;
+    const f0 = await js(`window.drop.shopFeed({}).then(r => r.items.map(p => ({ key: p.key, title: p.title })))`);
+    const lamps = await js(`window.drop.shopFeed({}).then(r => { const l = r.items.filter(p => /Lamp/.test(p.title)).slice(0, 4); for (const p of l) window.__drop.S.pmap.set(p.key, p); return l.map(p => p.key); })`);
+    check(lamps.length >= 3, `the fake stores sell lamps (${lamps.length})`);
+    for (const k of lamps) { await js(`window.__drop.openProduct(${JSON.stringify(k)})`); await waitFor(() => js(`window.__drop.S.pp && !window.__drop.S.pp.loading`), 6000, 'product'); }
+    const st = await waitFor(() => js(`window.drop.tasteState().then(s => s.top === 'lamps' ? s : null)`), 4000, 'taste');
+    check(st.events >= 3, `Drop learned the lamps on this computer (${st.events} looks, top: ${st.top})`);
+    const f1 = await js(`window.drop.shopFeed({}).then(r => r.items.map(p => ({ key: p.key, title: p.title })))`);
+    check(kindShare(f1) > kindShare(f0), `the feed mix shifts toward lamps (${kindShare(f0).toFixed(2)} to ${kindShare(f1).toFixed(2)})`);
+    check(!f1.some(p => lamps.includes(p.key)), 'products already looked at are not repeated');
+    check(kindShare(f1) < 1, 'the feed still mixes in other things');
+    await js(`window.__drop.S.feed = { cat: '', items: [], cursor: 0, done: false, loading: false, err: false }; window.__drop.S.because = null; window.__drop.go('settings'); window.__drop.go('home')`);
+    const sh = await waitFor(() => js(`(() => { const s = document.querySelector('#because'); const n = s ? s.querySelectorAll('.pc').length : 0; return n >= 3 ? { n, h: s.querySelector('h2').textContent } : null; })()`), 10000, 'because shelf');
+    check(/Because you looked at lamps/.test(sh.h), `Discover shows "${sh.h}" (${sh.n} pieces)`);
+    await js(`window.drop.tasteClear()`);
+    check((await js(`window.drop.tasteState()`)).events === 0, 'Clear what Drop learned empties it');
   });
   await T('views', async () => {
     for (const v of ['home', 'search', 'settings', 'stores', 'orders', 'saved', 'shop', 'home']) { await js(`window.__drop.go('${v}')`); await wait(250); }

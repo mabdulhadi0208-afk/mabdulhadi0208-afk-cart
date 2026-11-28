@@ -73,6 +73,7 @@
     return {
       key: host + '/' + p.handle, host, base, handle: String(p.handle), id: p.id, domain: ctx.domain || host, store: ctx.store || '', cat: ctx.cat || '',
       title: clean(p.title, 160), vendor: clean(p.vendor || '', 60), type: clean(p.product_type || '', 60),
+      tags: (Array.isArray(p.tags) ? p.tags : String(p.tags || '').split(',')).map(t => clean(String(t), 40)).filter(t => t && !/[:=>]/.test(t)).slice(0, 12),
       price: pick ? pick.price : null, compare: pick ? pick.compare : null, currency: ctx.currency || '', available: avail.length > 0,
       image: images[0] || '', images, options, variants: options.length ? variants : variants.slice(0, 1),
       desc: toPlain(p.body_html || '', ctx.descMax || 4000), url: base + '/products/' + p.handle,
