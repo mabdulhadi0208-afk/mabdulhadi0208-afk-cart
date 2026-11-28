@@ -507,6 +507,30 @@ T('search', () => {
   eq(SR.priceBands([5, 10, 20, 30, 45, 60, 90, 120, 200]).length, 3, 'price bands from what came back');
   ok(SR.related('blue running shoes', { kindOf: (x) => TA.kindOf({ title: x }).kind, relatedKinds: TA.related }).includes('sneakers'), 'related searches for an empty result');
 });
+// 1.7.3 Switch from Shop (src/shopimport.js): the extractors on realistic, made-up pages (src/selftest/shop-*.html, store-*.html)
+T('switch from shop', () => {
+  const SI = require('../src/shopimport'), C = require('../src/carriers'), ST = require('../src/stores');
+  const f = (n) => fs.readFileSync(path.join(__dirname, '..', 'src', 'selftest', n), 'utf8');
+  const orders = SI.extract([SI.pageFromHTML('https://shop.app/account/orders', f('shop-orders.html'), 'orders')], C);
+  eq(orders.orders.map(o => o.orderNo), ['#4821', '#1093', '#20577'], 'Shop orders from __NEXT_DATA__ (GraphQL edges and nodes)');
+  const o = orders.orders[0];
+  ok(o.shop === 'Allbirds' && o.host === 'allbirds.com' && o.total === 110 && o.currency === 'USD' && /^2026-11-02/.test(o.date), 'an order keeps its store, domain, total, currency and date');
+  ok(o.items.length === 1 && o.items[0].name === 'Wool Runner' && /wool-runner\.jpg$/.test(o.items[0].image), 'its items, with pictures');
+  ok(o.tracking.length === 1 && o.tracking[0].number === '1Z12345E0205271688' && o.tracking[0].carrier === 'ups', 'its tracking number and carrier');
+  ok(orders.orders[1].tracking[0].carrier === 'usps' && orders.orders[2].tracking.length === 0, 'a USPS parcel, and an order not shipped yet');
+  const st = SI.extract([SI.pageFromHTML('https://shop.app/account/following', f('shop-following.html'), 'stores')], C).stores;
+  eq(st.map(s => s.domain), ['allbirds.com', 'rothys.com', 'tiny-studio-made-up.example', 'glossier.com'], 'followed stores from Apollo state (window.__APOLLO_STATE__), by their own domain');
+  ok(SI.toDirectory('allbirds.com', ST.STORES) === 'allbirds.com' && SI.toDirectory('tiny-studio-made-up.example', ST.STORES) === '', 'stores map to Drop\'s directory by domain; unknown ones do not');
+  const sv = SI.extract([SI.pageFromHTML('https://shop.app/account/saved', f('shop-saved.html'), 'saved')], C).saved;
+  ok(sv.length === 2 && sv[0].title === 'Tree Dasher 2' && sv[0].price === 135 && sv[0].url === 'https://www.allbirds.com/products/mens-tree-dashers', `saved items from the page itself when it carries no JSON (${sv.map(s => s.title).join(', ')})`);
+  const acct = SI.extract([SI.pageFromHTML('https://www.allbirds.com/account', f('store-account.html'), 'account'), SI.pageFromHTML('https://www.allbirds.com/account/orders/1b2c3d', f('store-order.html'), 'order')], C);
+  eq(acct.orders.map(x => x.orderNo), ['#4821', '#4377'], 'a Shopify store account: its order table, header row skipped');
+  ok(acct.orders[1].tracking.length === 1 && acct.orders[1].tracking[0].carrier === 'dhl' && acct.orders[0].total === 110, 'an order page adds its tracking number (DHL); totals read from the table');
+  const both = SI.extract([SI.pageFromHTML('https://shop.app/account/orders', f('shop-orders.html'), 'orders'), SI.pageFromHTML('https://www.allbirds.com/account', f('store-account.html'), 'account')], C);
+  ok(both.orders.filter(x => x.orderNo === '#4821').length === 1 && both.orders.find(x => x.orderNo === '#4821').tracking.length === 1, 'the same order from Shop and from the store shows once, keeping what each knows');
+  eq(SI.extract([{ url: 'https://shop.app/account/orders', kind: 'orders', scripts: ['{not json', 'window.__X__ = {"a": 1};'], text: 'Sign in to Shop', links: [], rows: [] }], C), { orders: [], stores: [], saved: [] }, 'a signed-out page or broken JSON finds nothing, without throwing');
+  ok(!/password|passwd/i.test(SI.COLLECT), 'the collector never reads password fields');
+});
 async function searchFanOut() {
   const SR = require('../src/search');
   const order = []; let live = 0, peak = 0;

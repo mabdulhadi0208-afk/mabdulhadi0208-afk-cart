@@ -154,6 +154,8 @@ app.whenReady().then(async () => {
       ['dialog', `window.__drop.go('home'); void window.__drop.dialog({ title: 'Remove this order?', lead: 'A test dialog.', buttons: [{ label: 'Cancel', cls: 'btn-ghost', value: false }, { label: 'Remove', cls: 'btn-warn', value: true }] })`],
       ['toast', `window.__drop.go('home'); window.__drop.toast('Removed from Saved', 'ok', '', { label: 'Undo', run: () => {} })`],
       ['sheet', `window.__drop.go('orders'); setTimeout(() => window.__drop.S.orders[0] && window.__drop.openOrderSheet(window.__drop.S.orders[0].id), 300)`],
+      ['switch-bar', `window.__drop.S.switching = { kind: 'shop' }; window.__drop.go('shop'); window.__drop.render()`],
+      ['orders-empty', `window.__drop.S.switching = null; window.__drop.S.ordersTab = 'done'; window.__drop.S.orders = []; window.__drop.go('orders'); window.__drop.render()`],
       ['welcome', `window.__drop.go('home'); void window.__drop.intro('welcome')`],
       ['whatsnew', `window.__drop.go('home'); void window.__drop.intro('whatsnew')`],
     ];

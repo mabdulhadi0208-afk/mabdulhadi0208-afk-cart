@@ -150,7 +150,7 @@
         <div class="wp-ic"><svg viewBox="0 0 64 64"><use href="#drop-mark"/></svg></div><h2 id="wp-t">Get Drop for your computer</h2>
         <p>This is Drop on the web: shop the stores, save things and track parcels right here. The app does more: it checks prices in the background and tells you when they drop, adds your orders by itself after checkout, and opens every other store too.</p>
         <div class="wp-btns"><a class="btn btn-solid big" href="${MAC}">Download for Mac</a><a class="btn big" href="${WIN}">Download for Windows</a></div>
-        <button class="btn btn-ghost wp-stay" data-wp-close>Keep shopping on the web</button><div class="wp-fine">Free. No account. Mac with Apple silicon, and Windows 10 or later.</div></div>`;
+        <button class="btn btn-ghost wp-stay" data-wp-close>Keep shopping on the web</button><div class="wp-fine">Free. No account. Mac with Apple Silicon, and Windows 10 or later.</div></div>`;
       document.body.appendChild(d);
       d.addEventListener('click', (e) => { if (e.target === d || e.target.closest('[data-wp-close]')) close(); });
       document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !d.hidden) close(); });
@@ -164,7 +164,9 @@
   btn.id = 'web-dl'; btn.className = 'btn btn-solid small web-dl'; btn.href = '/#get-drop'; btn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/></svg>Download';
   (document.getElementById('top-r') || document.body).appendChild(btn); // 1.6: in the masthead, on the right
 
-  if (!ls.get('popupSeen', false)) setTimeout(download, 600);
+  // 1.7.3 (audit D-08): never on a phone, where there is nothing to download
+  const phone = matchMedia('(max-width: 760px), (pointer: coarse)').matches || /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
+  if (!ls.get('popupSeen', false) && !phone) setTimeout(download, 600);
   // Saved prices: checked when the page opens (the app checks in the background)
   setTimeout(() => { checkPrices(null).catch(() => {}); }, 4000);
 })();

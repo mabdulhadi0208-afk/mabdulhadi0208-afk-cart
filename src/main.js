@@ -18,6 +18,7 @@ const SH = require('./shopify');
 const CU = require('./currency');
 const TA = require('./taste');
 const SR = require('./search');
+const SI = require('./shopimport');
 const DATA = require('./data');
 
 const IS_MAC = process.platform === 'darwin';
@@ -667,6 +668,81 @@ h('shop:searchAll', (q, id) => {
   const run = searchRun = SR.fanOut({ q, domains, conc: 8, ask: (d, qq) => shop.storeSearch(d, qq, 10), onStore: (items, info) => send({ id, items, ...info, done: info.answered >= info.total }) });
   run.done.then(() => { if (searchRun === run) searchRun = null; }).catch(() => {});
   return { total: domains.length, domains };
+});
+// 1.7.3 Switch from Shop (src/shopimport.js): Drop opens shop.app (or a Shopify store's /account page) in its own
+// browser, the person signs in there themselves, and Drop reads their own orders, followed stores and saved items from
+// those pages in its isolated world. Drop never sees or keeps a password; what it finds stays on this computer, and it
+// only visits shop.app when the person presses the button. DROP_SHOPAPP_BASE points it at a local fake (self test).
+const SHOPAPP = () => (process.env.DROP_SHOPAPP_BASE || 'https://shop.app').replace(/\/$/, '');
+let switchState = { tab: null, kind: '', found: null };
+const loadIn = (wc, url, ms = 15000) => new Promise((res) => {
+  let done = false; const fin = () => { if (done) return; done = true; clearTimeout(tm); wc.off('did-stop-loading', fin); setTimeout(res, 900); };
+  const tm = setTimeout(fin, ms); wc.on('did-stop-loading', fin); wc.loadURL(url).catch(() => {});
+});
+const collectPage = async (wc, kind) => { const p = await wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: SI.COLLECT }]).catch(() => null); return p ? { ...p, kind } : null; };
+h('switch:open', (kind, where) => {
+  let url;
+  if (kind === 'store') { const v = String(where || '').trim(); const host = SI.hostOf(v); if (!host || !/\./.test(host)) throw new Error('Type the store\'s address, like allbirds.com'); url = (/^https?:\/\//.test(v) ? new URL(v).origin : 'https://' + host) + '/account'; }
+  else url = SHOPAPP() + '/account';
+  const id = openTab(url, { active: true });
+  switchState = { tab: id, kind: kind === 'store' ? 'store' : 'shop', found: null };
+  return { id, url };
+});
+h('switch:read', async () => {
+  const t = tabs.get(switchState.tab) || tabs.get(activeId);
+  if (!t) throw new Error('The Shop tab was closed. Press Switch from Shop again.');
+  const wc = t.view.webContents, pages = [];
+  if (switchState.kind === 'store') {
+    const acct = wc.getURL();
+    const first = await collectPage(wc, 'account'); if (first) pages.push(first);
+    const links = [...new Set(((first && first.links) || []).map(l => l.href).filter(h => /\/account\/orders\/[\w-]+/.test(h)))].slice(0, 10);
+    for (const u of links) { await loadIn(wc, u); const p = await collectPage(wc, 'order'); if (p) pages.push(p); }
+    if (links.length) await loadIn(wc, acct);
+  } else {
+    const base = SHOPAPP();
+    for (const [kind, paths] of Object.entries(SI.SHOP_PAGES)) {
+      for (const path of paths) {
+        await loadIn(wc, base + path);
+        const p = await collectPage(wc, kind); if (!p) continue;
+        const r = SI.extract([p], C);
+        if (r[kind].length) { pages.push(p); break; }
+      }
+    }
+    await loadIn(wc, base + SI.SHOP_PAGES.orders[0]);
+  }
+  const found = SI.extract(pages, C);
+  // which followed stores Drop's directory knows (the rest cannot be followed in Drop)
+  for (const s of found.stores) s.inDrop = SI.toDirectory(s.domain, ST.STORES);
+  switchState.found = found;
+  const signedIn = !!pages.length || !/sign.?in|log.?in|accounts\./i.test(wc.getURL());
+  return { signedIn, ...SI.summary(found), known: found.stores.filter(s => s.inDrop).length,
+    orders: found.orders.slice(0, 40).map(o => ({ orderNo: o.orderNo, shop: o.shop || o.host, date: o.date, items: o.items.length, tracking: o.tracking.length })),
+    stores: found.stores.slice(0, 40).map(s => ({ name: s.name, domain: s.domain, inDrop: s.inDrop })), saved: found.saved.slice(0, 40).map(s => ({ title: s.title, domain: s.domain })) };
+});
+h('switch:apply', (pick = {}) => {
+  const F = switchState.found; if (!F) throw new Error('Nothing read yet');
+  const added = { orders: 0, parcels: 0, stores: 0, saved: 0 }, newIds = [];
+  if (pick.orders !== false) {
+    let l = ordersDoc.get();
+    for (const o of F.orders) {
+      const name = o.items[0] ? o.items[0].name + (o.items.length > 1 ? ` and ${o.items.length - 1} more` : '') : `Order ${o.orderNo}${o.shop ? ' from ' + o.shop : ''}`;
+      const base = { orderNo: o.orderNo, host: o.host, shop: o.shop || '', name, items: o.items.map(i => ({ name: i.name, image: i.image, qty: i.qty })), url: o.url, source: 'shop' };
+      const parcels = o.tracking.length ? o.tracking : [null];
+      parcels.forEach((tk, i) => {
+        const r = O.add(l, { ...base, ...(tk ? { number: tk.number, carrier: tk.carrier, link: tk.url } : {}), ...(i ? { name: name + ' (parcel ' + (i + 1) + ')' } : {}) });
+        l = r.list; if (r.added) { if (!i) added.orders++; if (tk) { added.parcels++; newIds.push(r.entry.id); } }
+      });
+    }
+    ordersDoc.set(l); pushOrders();
+    if (newIds.length) checkOrders(true, newIds).catch(() => {});
+  }
+  if (pick.stores !== false) {
+    const fav = favDoc.get();
+    for (const s of F.stores) { const d = SI.toDirectory(s.domain, ST.STORES); if (d && !fav.includes(d)) { fav.push(d); added.stores++; } }
+    favDoc.set(fav);
+  }
+  if (pick.saved !== false) for (const s of F.saved) { if (savedFor(s.url)) continue; try { saveProduct({ url: s.url, name: s.title, image: s.image, price: s.price, currency: s.currency, store: s.store }); added.saved++; } catch {} }
+  return added;
 });
 h('shop:save', (p, variant, collection) => {
   if (!p || !p.handle || !/^https:\/\//.test(p.base || '') || !ST.STORES.some(s => s.shopify && SH.baseOf(s.domain) === p.base)) throw new Error('Not a store product');

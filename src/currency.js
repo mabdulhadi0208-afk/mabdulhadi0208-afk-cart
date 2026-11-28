@@ -30,13 +30,15 @@
     try { return Intl.getCanonicalLocales(t)[0] || 'en'; } catch { return 'en'; }
   }
   let dn = null;
+  const UNITS = /^(dollars?|pounds?|euros?|yen|yuan|francs?|kron[ae]r?|kronor|pesos?|rupees?|rupiah|rand|reals?|dinars?|dirhams?|riyals?|rials?|won|shillings?|lira|zloty|forint|koruna|leu|lev|lek|baht|ringgit|dong|kip|kyat|taka|naira|cedi|kwacha|birr|guilders?|florin|gold|leone|bol[ií]vars?|sol|col[oó]n|quetzal|lempira|c[oó]rdoba|guarani|boliviano|manat|som|sum|tenge|lari|dram|hryvnia|rubles?|roubles?|marks?|denar|dalasi|ariary|ouguiya|pataca|pula|loti|lilangeni|metical|kwanza|afghani|ngultrum|rufiyaa|kina|tala|vatu|gourde|balboa|escudos?|riel|tugrik|t[oö]gr[oö]g|ruble|unit|sterling)$/i;
   function nameOf(c, locale = 'en') {
     locale = tag(locale);
     if (NAMES[c] && /^en\b/.test(locale)) return NAMES[c];
     try {
       if (!dn || dn.l !== locale) dn = { l: locale, f: new Intl.DisplayNames([locale, 'en'], { type: 'currency' }) };
       const n = dn.f.of(c);
-      if (n && n !== c) return n.charAt(0).toUpperCase() + n.slice(1);
+      // 1.7.3 (audit D-06): one style for every name, "Canadian dollar" like "US dollar": the unit is lower case in English
+      if (n && n !== c) { const t = n.charAt(0).toUpperCase() + n.slice(1); return /^en\b/.test(locale) ? t.split(' ').map((w, i) => (i && UNITS.test(w) ? w.toLowerCase() : w)).join(' ') : t; }
     } catch {}
     return NAMES[c] || c;
   }

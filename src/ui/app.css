@@ -23,7 +23,7 @@
   --font: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --display: "Instrument Serif", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
-  --bg: #f6f3ed; --bg2: #eeeae1; --bg3: #e4ded2; --card: #fcfbf8; --fg: #15130f; --fg2: #5d574c; --fg3: #8f887b;
+  --bg: #f6f3ed; --bg2: #eeeae1; --bg3: #e4ded2; --card: #fcfbf8; --fg: #15130f; --fg2: #5d574c; --fg3: #6f685d;
   --line: rgba(21, 19, 15, .1); --line2: rgba(21, 19, 15, .2); --hover: rgba(21, 19, 15, .045);
   --float: 0 24px 60px -24px rgba(21, 19, 15, .38);
   --ph: #ebe6dc; --solid: #15130f; --on-solid: #f6f3ed;
@@ -33,7 +33,7 @@
 }
 .dark {
   --accent: #5fae8f; --on-accent: #0d0c0a; --on-sale: #160b0c;
-  --bg: #0d0c0a; --bg2: #161512; --bg3: #211f1b; --card: #131210; --fg: #f2eee5; --fg2: #aba495; --fg3: #6f695e;
+  --bg: #0d0c0a; --bg2: #161512; --bg3: #211f1b; --card: #131210; --fg: #f2eee5; --fg2: #aba495; --fg3: #8f887b;
   --line: rgba(242, 238, 229, .1); --line2: rgba(242, 238, 229, .2); --hover: rgba(242, 238, 229, .05);
   --float: 0 24px 60px -24px rgba(0, 0, 0, .85);
   --ph: #1a1916; --ink: color-mix(in srgb, var(--accent) 75%, #fff); --gold: #bdb3a1; --sale: #e3737e; --bad: #e3737e; --ok: #5fae8f;
@@ -88,7 +88,6 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 20px; 
 .badge { display: none; min-width: 17px; height: 17px; padding: 0 5px; border-radius: 999px; place-items: center; font: 500 10px/1 var(--font); letter-spacing: 0; color: var(--fg2); box-shadow: inset 0 0 0 1px var(--line2); }
 .badge.show { display: grid; }
 .nav-btn.ic .badge { position: absolute; top: 2px; right: 0; color: var(--on-solid); background: var(--solid); box-shadow: 0 0 0 2px var(--bg); }
-.nav-btn.ic .badge.live { background: var(--accent); color: var(--on-accent); }
 .q-trig { all: unset; box-sizing: border-box; order: 2; margin: 0 10px 0 auto; display: flex; align-items: center; gap: 10px; width: min(340px, 30vw); height: 38px; padding: 0 8px 0 15px; border-radius: 999px; color: var(--fg3); font-size: 13px; box-shadow: inset 0 0 0 1px var(--line2); }
 .q-trig:hover { color: var(--fg2); box-shadow: inset 0 0 0 1px var(--fg2); }
 .q-trig svg { width: 16px; height: 16px; flex: none; color: var(--fg2); }
@@ -377,6 +376,8 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 20px; 
 .pp-track .slide { flex: 0 0 100%; aspect-ratio: 4 / 5; scroll-snap-align: center; display: grid; place-items: center; color: var(--fg3); }
 .pp-track .slide > svg { width: 44px; height: 44px; stroke-width: 1.2; }
 .pp-track img { width: 100%; height: 100%; object-fit: contain; }
+/* 1.7.3 (audit D-05): pictures sit on white in both themes, so a white product shot has no mismatched bands */
+.pp-track .slide:has(img) { background: #fff; }
 .pp-nav { position: absolute; top: 50%; margin-top: -20px; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; color: #15130f; background: #fcfbf8; box-shadow: inset 0 0 0 1px rgba(21,19,15,.1); border: 0; opacity: 0; }
 .pp-gwrap:hover .pp-nav { opacity: 1; }
 .pp-nav svg { width: 18px; height: 18px; }
@@ -1064,3 +1065,30 @@ body[data-motion="off"] *, body[data-motion="off"] *::before, body[data-motion="
 .snd { display: flex; align-items: center; gap: 14px; }
 .snd input[type=range] { width: 120px; accent-color: var(--accent); }
 .snd input[type=range]:disabled { opacity: .4; }
+
+/* =====================================================================
+   1.7.3 Switch from Shop. The Shop wordmark and the Shopify bag are the official vectors (src/ui/brand), shown
+   unmodified on a small white plate with clear space, so they read on paper, ink and inside a filled button.
+   ===================================================================== */
+.brand-plate { flex: none; display: inline-grid; place-items: center; height: 22px; padding: 0 7px; border-radius: 6px; background: #fff; box-shadow: inset 0 0 0 1px rgba(21, 19, 15, .08); }
+.shop-mark { display: block; width: 39px; height: 16px; background: #5a31f4; -webkit-mask: url(brand/shop-wordmark.svg) center / contain no-repeat; mask: url(brand/shop-wordmark.svg) center / contain no-repeat; }
+.sfy-bag { display: block; width: 14px; height: 16px; }
+.sw-btn { gap: 10px; padding-left: 6px; }
+.in-acts { display: flex; flex-wrap: wrap; gap: 10px; }
+.in-acts .in-go + .in-go { padding-left: 8px; }
+.sw-bar { display: flex; align-items: center; gap: 16px; margin: 0 0 14px; padding: 14px 16px; border-radius: var(--r); background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
+.sw-bar .brand-plate { height: 30px; padding: 0 10px; }
+.sw-bar .shop-mark { width: 49px; height: 20px; }
+.sw-tx { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.sw-tx b { font: 400 20px/1.15 var(--display); }
+.sw-tx span { font-size: 12.5px; color: var(--fg2); }
+.sw-picks { display: grid; gap: 8px; margin: 14px 0 4px; }
+.sw-pick { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border-radius: var(--r-s); box-shadow: inset 0 0 0 1px var(--line2); cursor: pointer; }
+.sw-pick input { width: 18px; height: 18px; accent-color: var(--accent); }
+.sw-pick span { display: flex; flex-direction: column; gap: 2px; }
+.sw-pick b { font-size: 14px; font-weight: 500; }
+.sw-pick small { font-size: 12px; color: var(--fg2); }
+.sw-pick:has(input:disabled) { opacity: .5; cursor: default; }
+/* 1.7.3 (audit D-10): product pictures on white glare in dark mode; dim them a little */
+.dark :is(.pc-img, .hero-img, .p-img, .pp-track .slide, .pp-thumbs button, .st-col button) img { filter: brightness(.86); }
+.dark .pp-track .slide:has(img) { background: #dcdad5; }

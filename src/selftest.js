@@ -20,6 +20,12 @@ function server() {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       return res.end(fs.readFileSync(path.join(dir, u.pathname.slice(1)), 'utf8').replace(/__PRICE__/g, st.price).replace(/__AVAIL__/g, st.avail));
     }
+    // 1.7.3 Switch from Shop: a fake shop.app (/shopapp/...) and a fake Shopify store account (/account, /account/orders/<id>)
+    const page = (f) => { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end(fs.readFileSync(path.join(dir, f), 'utf8')); };
+    const SHOPAPP = { '/shopapp/account': null, '/shopapp/account/orders': 'shop-orders.html', '/shopapp/account/following': 'shop-following.html', '/shopapp/account/saved': 'shop-saved.html' };
+    if (u.pathname in SHOPAPP) { if (!SHOPAPP[u.pathname]) { res.writeHead(200, { 'Content-Type': 'text/html' }); return res.end('<!doctype html><title>Shop</title><h1>Hi Sam</h1><a href="/shopapp/account/orders">Orders</a>'); } return page(SHOPAPP[u.pathname]); }
+    if (u.pathname === '/account') return page('store-account.html');
+    if (/^\/account\/orders\/[\w-]+$/.test(u.pathname)) return page('store-order.html');
     // a fake Shopify: /shopify/<host>/products.json, /products/<handle>.json, /meta.json, /search/suggest.json
     const m = /^\/shopify\/([^/]+)(\/.*)$/.exec(u.pathname);
     if (m) {
@@ -253,6 +259,40 @@ async function run(ctx) {
     await js(`window.__drop.S.srch = null; window.__drop.S.searchQ = 'zzqx nothing'; window.__drop.render()`);
     await waitFor(() => js(`window.__drop.S.srch && window.__drop.S.srch.done`), 30000, 'empty search');
     check(await js(`/No pieces for/.test(document.getElementById('sr-results').textContent)`), 'a search with no results says so and suggests other searches');
+  });
+  // 1.7.3 Switch from Shop: the button, the bar in the browser, reading a (fake) signed-in shop.app and a store account,
+  // and bringing the orders, followed stores and saved items over without duplicates
+  await T('switch from shop', async () => {
+    process.env.DROP_SHOPAPP_BASE = base + '/shopapp';
+    await js(`window.__drop.go('settings')`); await wait(300);
+    check(await js(`!!document.querySelector('[data-switch="shop"] .shop-mark') && !!document.querySelector('[data-switch="store"] img[src$="shopify-bag.svg"]')`), 'Settings has Switch from Shop, with the Shop and Shopify marks');
+    const o = await js(`window.drop.switchOpen('shop').then(r => { window.__drop.S.switching = { kind: 'shop' }; window.__drop.go('shop'); window.__drop.render(); return r; })`);
+    check(/\/shopapp\/account$/.test(o.url), 'it opens shop.app in Drop\'s own browser, where the person signs in');
+    check(await waitFor(() => js(`!!document.querySelector('.sw-bar [data-switch-read]')`), 3000, 'switch bar'), 'the browser shows Bring them over');
+    await wait(800);
+    const r = await js(`window.drop.switchRead()`);
+    check(r.orders.length === 3 && r.stores.length === 4 && r.saved.length === 2, `it reads the person's own pages (${r.orders.length} orders, ${r.stores.length} stores, ${r.saved.length} saved items)`);
+    check(r.parcels === 2 && r.known >= 2, `tracking numbers and stores Drop knows are found (${r.parcels} parcels, ${r.known} stores in the directory)`);
+    const n0 = ctx.ordersDoc.get().length;
+    const a = await js(`window.drop.switchApply({ orders: true, stores: true, saved: true })`);
+    const ords = ctx.ordersDoc.get();
+    check(a.orders === 3 && ords.length === n0 + 3, `the orders come over (${a.orders})`);
+    const ups = ords.find(x => x.number === '1Z12345E0205271688');
+    check(!!ups && ups.carrier === 'ups' && ups.orderNo === '#4821' && ups.host === 'allbirds.com', 'an order with a tracking number becomes a tracked parcel with its carrier');
+    const favs = await js(`window.drop.favorites()`);
+    check(a.stores >= 2 && favs.includes('allbirds.com'), `followed stores Drop knows are followed in Drop (${a.stores})`);
+    check(a.saved === 2 && ctx.savedDoc.get().some(x => /mens-tree-dashers/.test(x.url)), 'saved items come over and their prices are watched');
+    const again = await js(`window.drop.switchApply({ orders: true, stores: true, saved: true })`);
+    check(again.orders === 0 && again.stores === 0 && again.saved === 0 && ctx.ordersDoc.get().length === n0 + 3, 'bringing them over twice adds nothing twice');
+    // a plain Shopify store's customer account
+    await js(`window.drop.switchOpen('store', ${JSON.stringify(base)})`); await wait(1200);
+    const r2 = await js(`window.drop.switchRead()`);
+    check(r2.orders.length === 2 && r2.parcels === 1, `a Shopify store account: its order history and the tracking on each order (${r2.orders.length} orders, ${r2.parcels} parcel)`);
+    const a2 = await js(`window.drop.switchApply({ orders: true })`);
+    // (Drop may already have found the order page by itself while reading it, so count what is there, not what was added)
+    const ol = ctx.ordersDoc.get();
+    check(ol.some(x => x.orderNo === '#4821' && x.host === '127.0.0.1') && ol.some(x => x.number === 'JJD000390007827429' && x.carrier === 'dhl') && a2.orders >= 1, `the store's orders come over, the DHL parcel tracked (${a2.orders} new)`);
+    await js(`window.__drop.S.switching = null; window.__drop.go('home')`);
   });
   await T('views', async () => {
     for (const v of ['home', 'search', 'settings', 'stores', 'orders', 'saved', 'shop', 'home']) { await js(`window.__drop.go('${v}')`); await wait(250); }

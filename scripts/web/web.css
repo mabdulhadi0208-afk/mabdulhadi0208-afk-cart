@@ -62,7 +62,9 @@ body.web { user-select: auto; }
   .mosaic > .pc:nth-child(14n+9) { grid-column: 1 / -1; }
   .mosaic > .pc:nth-child(14n+1) .pc-img, .mosaic > .pc:nth-child(14n+9) .pc-img { min-height: 0; aspect-ratio: 4 / 5; flex: none; }
   .mosaic > .pc:nth-child(14n+1), .mosaic > .pc:nth-child(14n+9) { grid-row: auto; }
-  .pc-save { opacity: 1; width: 32px; height: 32px; }
+  .pc-save { opacity: 1; width: 44px; height: 44px; }
+  /* 1.7.3 (audit D-11): tap targets at least 44 px */
+  .cat { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
   .shelf { grid-auto-columns: 160px; gap: 12px; }
   /* store and product pages */
   .st-head, .st-head.has-col { grid-template-columns: 1fr; min-height: 0; }
