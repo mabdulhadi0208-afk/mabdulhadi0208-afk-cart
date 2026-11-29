@@ -1092,3 +1092,126 @@ body[data-motion="off"] *, body[data-motion="off"] *::before, body[data-motion="
 /* 1.7.3 (audit D-10): product pictures on white glare in dark mode; dim them a little */
 .dark :is(.pc-img, .hero-img, .p-img, .pp-track .slide, .pp-thumbs button, .st-col button) img { filter: brightness(.86); }
 .dark .pp-track .slide:has(img) { background: #dcdad5; }
+
+/* =====================================================================
+   1.8: the rail and the big rounded layout. A slim floating rail of icons on the left (the sections), the masthead is
+   the wordmark and one big search in the middle; Discover opens with round category chips, a full-width rounded hero
+   carousel and a Continue shelf; every card is big and rounded with its price on a pill over the photo. Same paper,
+   ink and one emerald; transform and opacity only.
+   ===================================================================== */
+:root { --r: 22px; --r-s: 18px; --rail-w: 62px; }
+/* the generic flow button (new buttons in 1.8 take .fl) */
+.fl { position: relative; overflow: hidden; isolation: isolate; --flow: var(--solid); --flow-fg: var(--on-solid); transition: color var(--flow-flip) var(--ease), box-shadow var(--flow-flip) var(--ease); }
+.fl::before { content: ""; position: absolute; z-index: -1; left: var(--fx, 50%); top: var(--fy, 100%); width: var(--fd, 230%); aspect-ratio: 1; border-radius: 50%; background: var(--flow); pointer-events: none; transform: translate(-50%, -50%) scale(0); transition: transform var(--flow-out) var(--flow-ease); }
+.fl:hover::before { transform: translate(-50%, -50%) scale(1); transition-duration: var(--flow-in); }
+.fl:hover { color: var(--flow-fg); transition-delay: var(--flow-flip-at); }
+
+/* the masthead: the wordmark, one big search in the middle */
+.top { height: 78px; gap: 16px; border-bottom: 0; }
+.brand { flex: 1 1 0; margin-right: 0; }
+.top-r, .top-r:empty { display: flex; flex: 1 1 0; justify-content: flex-end; }
+.q-trig { order: 2; flex: none; margin: 0; width: min(620px, 46vw); height: 50px; padding: 0 10px 0 20px; gap: 12px; font-size: 14.5px; color: var(--fg3); background: var(--card); box-shadow: 0 0 0 1px var(--line), 0 12px 32px -20px rgba(21, 19, 15, .4); }
+.q-trig svg { width: 18px; height: 18px; }
+.q-trig:hover { box-shadow: 0 0 0 1px var(--fg), 0 12px 32px -20px rgba(21, 19, 15, .4); }
+.dark .q-trig { box-shadow: 0 0 0 1px var(--line2); }
+
+/* the rail */
+.rail { position: fixed; z-index: 7; left: 18px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; padding: 8px; border-radius: 999px; background: var(--card); box-shadow: 0 0 0 1px var(--line), 0 22px 48px -26px rgba(21, 19, 15, .5); }
+.dark .rail { box-shadow: 0 0 0 1px var(--line2), 0 22px 48px -26px rgba(0, 0, 0, .9); }
+.rail .nav { display: flex; flex-direction: column; gap: 6px; }
+.rail .nav-btn.ic { order: 0; width: 46px; height: 46px; color: var(--fg2); }
+.rail .nav-btn.ic .ni svg { width: 20px; height: 20px; }
+.rail .nav-btn.ic.active { color: var(--on-solid); background: var(--solid); box-shadow: none; --flow: var(--accent); --flow-fg: var(--on-accent); }
+.rail .nav-btn.ic .badge { top: 0; right: -2px; box-shadow: 0 0 0 2px var(--card); }
+.rail .nav-btn.ic.active .badge { color: var(--solid); background: var(--on-solid); }
+.rail-sep { display: block; height: 1px; margin: 4px 10px; background: var(--line2); }
+.rail-tip { position: absolute; left: calc(100% + 12px); top: 0; padding: 8px 13px; border-radius: 999px; white-space: nowrap; font: 500 12px/1 var(--font); color: var(--on-solid); background: var(--solid); opacity: 0; pointer-events: none; transition: opacity .16s var(--ease); }
+.rail-tip.on { opacity: 1; }
+.view { padding-left: calc(var(--pad) + var(--rail-w) + 14px); }
+body[data-view="shop"] .view { padding-left: calc(var(--rail-w) + 34px); }
+.upd, .mac .upd { padding-left: calc(var(--rail-w) + 44px); }
+
+/* Discover: the round category chips */
+.ccats { display: flex; gap: 8px; justify-content: safe center; margin: 6px 0 0; padding: 4px 2px 8px; overflow-x: auto; scrollbar-width: none; }
+.ccats::-webkit-scrollbar { display: none; }
+.cchip { appearance: none; border: 0; margin: 0; flex: none; display: inline-flex; align-items: center; gap: 10px; height: 52px; padding: 0 18px 0 6px; border-radius: 999px; font: 500 14px/1 var(--font); color: var(--fg); background: transparent; cursor: pointer; }
+.cchip.on { box-shadow: inset 0 0 0 1.5px var(--fg); --flow: var(--accent); --flow-fg: var(--on-accent); }
+.cc-pic { position: relative; width: 40px; height: 40px; border-radius: 50%; overflow: hidden; flex: none; }
+.cc-pic b { position: absolute; inset: 0; display: grid; place-items: center; font: 400 20px/1 var(--display); color: var(--on-noir); background: var(--noir); }
+.cc-pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.cc-n { white-space: nowrap; }
+
+/* Discover: the hero carousel */
+.hero.hero2 { display: block; position: relative; height: clamp(440px, 60vh, 640px); min-height: 0; margin-top: 18px; border-radius: 32px; overflow: hidden; background: var(--noir); color: var(--on-noir); }
+.hs { position: absolute; inset: 0; opacity: 0; pointer-events: none; transition: opacity .8s var(--ease); }
+.hs.on { opacity: 1; pointer-events: auto; }
+.hs-img { all: unset; position: absolute; inset: 0; display: block; cursor: pointer; overflow: hidden; background: var(--ph); }
+.hs-img img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.hs-img::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(13, 12, 10, .82) 0%, rgba(13, 12, 10, .45) 42%, rgba(13, 12, 10, 0) 72%), linear-gradient(0deg, rgba(13, 12, 10, .6) 0%, rgba(13, 12, 10, 0) 48%); }
+.hs-tx { position: absolute; left: 56px; right: 38%; bottom: 48px; display: flex; flex-direction: column; align-items: flex-start; pointer-events: none; }
+.hs-tx > * { pointer-events: auto; }
+.hero2 .hs h1 { margin: 16px 0 0; font: 400 66px/1 var(--display); letter-spacing: -.02em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.hs-sub { margin: 16px 0 0; max-width: 520px; font-size: 15px; line-height: 1.55; color: rgba(244, 239, 229, .82); }
+.hs-sub s { color: rgba(244, 239, 229, .6); }
+.hs-sub .cv::before { color: rgba(244, 239, 229, .6); }
+.hs.sk .hs-tx { right: 30%; }
+.hs.sk .hs-sub { color: var(--noir-2); }
+.hero2 .hero-acts { align-items: center; margin-top: 28px; }
+.hs-ctl { display: inline-flex; align-items: center; gap: 6px; margin-left: 14px; }
+.hs-dots { display: inline-flex; align-items: center; }
+.hdot { appearance: none; border: 0; margin: 0; padding: 10px 5px; background: none; cursor: pointer; }
+.hdot i { display: block; width: 8px; height: 8px; border-radius: 999px; background: rgba(244, 239, 229, .42); transition: transform .35s var(--ease), background .35s var(--ease); }
+.hdot.on i { background: var(--on-noir); transform: scaleX(2.4); }
+.hdot.on { padding: 10px 12px; }
+.hs-pause { width: 34px; height: 34px; color: var(--on-noir); box-shadow: inset 0 0 0 1px var(--noir-line); --flow: var(--on-noir); --flow-fg: var(--noir); }
+.hs-pause:hover { color: var(--noir); }
+.hs-pause svg { width: 14px; height: 14px; fill: currentColor; }
+
+/* cards: big and rounded, the price on a pill over the photo */
+.pc-img { border-radius: 22px; }
+.pc-pill { position: absolute; left: 10px; bottom: 10px; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: 999px; font: 600 12.5px/1 var(--font); color: #15130f; background: rgba(252, 251, 248, .95); box-shadow: 0 6px 16px -10px rgba(21, 19, 15, .6); white-space: nowrap; max-width: calc(100% - 20px); overflow: hidden; font-variant-numeric: tabular-nums lining-nums; }
+.pc-pill.sale { color: #a3313d; }
+.pc-pill s { font-weight: 400; font-size: 11.5px; color: #6f685d; }
+.pc-pill .cv::before { color: #6f685d; }
+.pc-out { left: auto; right: 10px; }
+.pc .pc-pr { display: none; }
+.pc-store { margin-top: 12px; }
+.pc-t { font-size: 14.5px; font-weight: 450; }
+.mosaic > .pc:nth-child(14n+1) .pc-img, .mosaic > .pc:nth-child(14n+9) .pc-img { border-radius: 30px; }
+.mosaic > .pc:nth-child(14n+1) .pc-pill, .mosaic > .pc:nth-child(14n+9) .pc-pill { left: 16px; bottom: 16px; height: 34px; padding: 0 16px; font-size: 14px; }
+.shelf.big { grid-auto-columns: 252px; gap: 18px; scrollbar-width: none; }
+.shelf.big::-webkit-scrollbar { display: none; }
+.sh-arr { width: 40px; height: 40px; align-self: center; color: var(--fg); box-shadow: inset 0 0 0 1px var(--line2); }
+.sh-arr svg { width: 17px; height: 17px; }
+.cont .sec-h, .sim .sec-h { margin-top: 48px; }
+.p-img .pc-pill { z-index: 2; }
+.pcard { border-radius: 24px; }
+
+/* store pages: a bigger rounded banner; stores without a feed get similar stores Drop can show */
+.st-head { border-radius: 30px; }
+.st-head.has-col { min-height: 440px; }
+.sim-stores { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 22px; }
+.sim-st { appearance: none; border: 0; margin: 0; display: inline-flex; align-items: center; gap: 10px; height: 46px; padding: 0 18px 0 8px; border-radius: 999px; font: 500 13px/1 var(--font); color: var(--fg); background: var(--card); box-shadow: inset 0 0 0 1px var(--line2); cursor: pointer; }
+.sim-st .logo-t { width: 30px; height: 30px; border-radius: 50%; }
+.sim-st span { color: var(--fg3); font-size: 12px; font-weight: 400; }
+.sim-st:hover span { color: var(--on-solid); transition: color var(--flow-flip) var(--ease) var(--flow-flip-at); }
+.sim-none { color: var(--fg3); }
+
+@media (max-width: 1060px) and (min-width: 761px) {
+  .q-trig { width: min(440px, 44vw); padding: 0 10px 0 18px; justify-content: flex-start; }
+  .q-trig span { display: block; } .q-trig kbd { display: inline-grid; }
+  .hs-tx { left: 36px; right: 22%; bottom: 36px; }
+  .hero2 .hs h1 { font-size: 50px; }
+}
+
+/* 1.8 flow on more controls: the hero's store link, dots and pause, the feed's section tabs, and the price pills (they
+   fill with the accent while the card is pointed at; the photo itself stays clear) */
+.hero-store.fl { --flow: var(--on-noir); --flow-fg: var(--noir); margin-left: -8px; padding: 6px 14px 6px 6px; border-radius: 999px; }
+.hdot.fl { --flow: rgba(244, 239, 229, .22); --flow-fg: var(--on-noir); border-radius: 999px; }
+.cat.fl { --flow: color-mix(in srgb, var(--fg) 7%, transparent); --flow-fg: var(--fg); padding-left: 12px; padding-right: 12px; margin: 0 -12px; border-radius: 14px 14px 0 0; }
+.cat.fl::after { left: 12px; right: 12px; }
+.pc-pill { isolation: isolate; --flow: var(--accent); --flow-fg: var(--on-accent); transition: color var(--flow-flip) var(--ease); }
+.pc-pill::before { content: ""; position: absolute; z-index: -1; left: 0; top: 50%; width: 260%; aspect-ratio: 1; border-radius: 50%; background: var(--flow); pointer-events: none; transform: translate(-50%, -50%) scale(0); transition: transform var(--flow-out) var(--flow-ease); }
+.pc:hover .pc-pill::before, .pcard:hover .pc-pill::before { transform: translate(-50%, -50%) scale(1); transition-duration: var(--flow-in); }
+.pc:hover .pc-pill, .pcard:hover .pc-pill, .pc:hover .pc-pill s, .pcard:hover .pc-pill s, .pc:hover .pc-pill .cv::before { color: var(--flow-fg); transition-delay: var(--flow-flip-at); }
+.cat.fl:first-child { margin-left: 0; }

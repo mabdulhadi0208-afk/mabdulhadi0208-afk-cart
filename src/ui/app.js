@@ -65,6 +65,7 @@
     gift: sv('<rect x="4" y="9" width="16" height="11" rx="1.5"/><path d="M3.5 9h17v-3h-17z"/><path d="M12 6v14"/><path d="M12 6c-1.5-3-5-3-5-1s3 1 5 1c2 0 5 1 5-1s-3.5-2-5 1z"/>'),
     star: sv('<path d="M12 3.8l2.5 5.2 5.7.8-4.1 4 1 5.6L12 16.8 6.9 19.4l1-5.6-4.1-4 5.7-.8z"/>'),
     offline: sv('<path d="M3 9.5a14 14 0 0 1 18 0M6.5 13a9 9 0 0 1 11 0M10 16.5a4 4 0 0 1 4 0"/><path d="M4 4l16 16"/>'),
+    play: sv('<path d="M8 5.5v13l10.5-6.5z"/>'), pause: sv('<path d="M9 5.5v13M15 5.5v13"/>'),
     laptop: sv('<rect x="4.5" y="5" width="15" height="10" rx="1.5"/><path d="M2.5 18.5h19"/>'),
   };
   const heart = (on) => `<svg viewBox="0 0 24 24" class="hrt${on ? ' on' : ''}"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>`;
@@ -93,7 +94,7 @@
   const reduceMQ = matchMedia('(prefers-reduced-motion: reduce)');
   const still = () => S.motion === 'off' || reduceMQ.matches;
   const outMs = (ms) => (still() ? 0 : ms);
-  const FLOW = '.btn, .chip, .seg-b, .nav-btn, .ibtn, .pchip, .q-trig, .backb, .tab, .cmd-o, .cur-o, .set-nav button, .sr-st, .ov, .pc-save, .pp-nav, .num, .qty button';
+  const FLOW = '.fl, .btn, .chip, .seg-b, .nav-btn, .ibtn, .pchip, .q-trig, .backb, .tab, .cmd-o, .cur-o, .set-nav button, .sr-st, .ov, .pc-save, .pp-nav, .num, .qty button';
   const flowAt = (e) => {
     const t = e.target && e.target.closest ? e.target.closest(FLOW) : null;
     if (!t || (e.relatedTarget && t.contains(e.relatedTarget))) return;
@@ -106,6 +107,13 @@
   document.addEventListener('pointerover', flowAt, { passive: true });
   if (window.UISounds) UISounds.init({ hover: FLOW, press: FLOW + ', .tg, .pc-open, .pc-store, .stc, .stile, .arr, .lnk, .cat, .sw, .theme, .t-x, .in-card', enabled: () => S.sounds !== false, volume: () => S.soundVol });
   document.addEventListener('pointerout', flowAt, { passive: true });
+  // 1.8: the rail's labels show beside it as a tooltip (one element, moved with transform)
+  { const rail = $('#rail'), tip = $('#rail-tip');
+    if (rail && tip) {
+      rail.addEventListener('pointerover', (e) => { const b = e.target.closest('.nav-btn'); if (!b) return; tip.textContent = b.getAttribute('aria-label') || ''; const rr = rail.getBoundingClientRect(), br = b.getBoundingClientRect(); tip.style.transform = `translate(0, ${Math.round(br.top - rr.top + br.height / 2)}px) translateY(-50%)`; tip.classList.add('on'); }, { passive: true });
+      rail.addEventListener('pointerleave', () => tip.classList.remove('on'), { passive: true });
+    } }
+  document.addEventListener('visibilitychange', () => heroArm());
   let scrollT = null;
   view.addEventListener('scroll', () => { if (!scrollT) view.classList.add('scrolling'); clearTimeout(scrollT); scrollT = setTimeout(() => { scrollT = null; view.classList.remove('scrolling'); }, 160); }, { passive: true });
   const REVEAL = '.pc, .stile, .stc, .feat, .pcard, .ocard, .arr, .mini, .scard, .set-card, .sr-box, .qs';
@@ -220,7 +228,7 @@
   function pcHTML(p) {
     S.pmap.set(p.key, p);
     const on = S.savedKeys.has(p.key), off = offPct(p);
-    return `<div class="pc"><button class="pc-open" data-pp="${esc(p.key)}" title="${esc(p.title)}"><div class="pc-img">${p.image ? `<img src="${esc(SH.img(p.image, 480))}" alt="" loading="lazy" decoding="async" data-drop-img>` : ''}<span class="ph">${p.image ? '' : I.bag}</span>${off >= 5 ? `<span class="pc-off">${off}% off</span>` : ''}${p.available ? '' : '<span class="pc-out">Sold out</span>'}</div></button>
+    return `<div class="pc"><button class="pc-open" data-pp="${esc(p.key)}" title="${esc(p.title)}"><div class="pc-img">${p.image ? `<img src="${esc(SH.img(p.image, 480))}" alt="" loading="lazy" decoding="async" data-drop-img>` : ''}<span class="ph">${p.image ? '' : I.bag}</span>${off >= 5 ? `<span class="pc-off">${off}% off</span>` : ''}${p.available ? '' : '<span class="pc-out">Sold out</span>'}<span class="pc-pill${p.compare ? ' sale' : ''}">${money(p.price, p.currency)}${p.compare ? `<s>${money(p.compare, p.currency)}</s>` : ''}</span></div></button>
       <button class="pc-save${on ? ' on' : ''}" data-psave="${esc(p.key)}" title="${on ? 'Saved' : 'Save'}">${I.heart}</button>
       <button class="pc-store" data-sopen="${esc(p.domain)}">${logoHTML(p.host, p.store, 'xs')}<span>${esc(p.store)}</span></button>
       <div class="pc-t">${esc(p.title)}</div><div class="pc-pr"><b${p.compare ? ' class="sale"' : ''}>${money(p.price, p.currency)}</b>${p.compare ? `<s>${money(p.compare, p.currency)}</s>` : ''}</div></div>`;
@@ -257,35 +265,93 @@
     return h;
   }
   function miniSaved(it) { const tr = trend(it); return `<div class="mini" data-sopen-saved="${esc(it.id)}">${productImg(it.image, it.name, it.host || hostOf(it.url), it.store)}<div class="m-tx"><div class="m-store">${esc(it.store || hostOf(it.url))}</div><div class="m-name">${esc(it.name)}</div><div class="m-price">${money(it.price, it.currency)}${tr && tr.down ? ` <s>${money(tr.ref, it.currency)}</s>` : ''}</div></div>${tr && tr.down ? `<span class="m-pct">${tr.pct}%<small>less</small></span>` : ''}</div>`; }
-  // the hero: the feed's lead product, shown large; the feed below leaves it out
-  const heroPick = (items) => items.slice(0, 12).find(p => p.image && p.available) || items.find(p => p.image) || null;
+  // 1.8: the hero is a carousel of up to five of the feed's lead products, each from a different store, shown full
+  // width with a serif title and a pill to open it; the feed below leaves them out. It turns on its own every 7 s, and
+  // stops while the pointer is on it, while Drop is hidden or not on Discover, under reduced motion, or when paused.
+  const heroPicks = (items) => { const out = [], seen = new Set(); for (const p of items.slice(0, 40)) { if (!p.image || !p.available || seen.has(p.domain)) continue; seen.add(p.domain); out.push(p); if (out.length === 5) break; } if (!out.length) { const p = items.find(x => x.image); if (p) out.push(p); } return out; };
+  const heroPick = (items) => heroPicks(items)[0] || null;
+  const HC = { i: 0, paused: false, hover: false, t: 0 };
   function heroHTML() {
-    const F = S.feed, p = F.heroKey && S.pmap.get(F.heroKey);
+    const F = S.feed, ps = (F.heroKeys || []).map(k => S.pmap.get(k)).filter(Boolean);
     const nSh = S.stores.filter(s => s.shopify).length;
-    const hi = new Date().getHours(), hello = hi < 5 ? 'Up late?' : hi < 12 ? 'Good morning.' : hi < 18 ? 'Good afternoon.' : 'Good evening.';
-    const date = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
     const cat = (FEED_CATS.find(c => c[0] === F.cat) || FEED_CATS[0])[1];
-    const off = p ? offPct(p) : 0, on = p && S.savedKeys.has(p.key);
-    return `<div class="hero-tx"><div class="eye">The Edit<span class="dot"></span>${esc(date)}</div>
-        <h1>${esc(hello)}<em>${F.cat ? esc(cat) + ', hand-picked.' : 'Fresh from ' + nSh.toLocaleString() + ' stores.'}</em></h1>
-        <p class="hero-lead">Real products you can buy right here, and ${(S.stores.length - nSh).toLocaleString()} more stores one click away. Save anything and Drop watches its price.</p>
-        ${p ? `<div class="hero-pick"><span class="eye">Featured${off >= 5 ? ` <i class="hot">${off}% off</i>` : ''}</span><button class="hero-store" data-sopen="${esc(p.domain)}">${logoHTML(p.host, p.store, 'sm')}<span>${esc(p.store)}</span></button><b class="hero-t">${esc(p.title)}</b><div class="hero-pr">${money(p.price, p.currency)}${p.compare ? `<s>${money(p.compare, p.currency)}</s>` : ''}</div>
-          <div class="hero-acts"><button class="btn btn-solid big" data-pp="${esc(p.key)}">View the piece${I.fwd}</button><button class="btn big saveb${on ? ' on' : ''}" data-psave="${esc(p.key)}">${I.heart}<span>${on ? 'Saved' : 'Save'}</span></button></div></div>` : '<div class="hero-pick sk"><i></i><i></i><i></i></div>'}</div>
-      <button class="hero-img" ${p ? `data-pp="${esc(p.key)}" title="${esc(p.title)}"` : 'disabled'}>${p ? `<img src="${esc(SH.img(p.image, 1200))}" alt="" decoding="async" data-drop-img>` : ''}<span class="hero-no">No. 01</span></button>`;
+    if (!ps.length) return `<div class="hs on sk"><div class="hs-tx"><div class="eye">The Edit</div><h1>${F.cat ? esc(cat) + ', hand-picked.' : 'Fresh from ' + nSh.toLocaleString() + ' stores.'}</h1><p class="hs-sub">Real products you can buy right here. Save anything and Drop watches its price.</p></div></div>`;
+    if (HC.i >= ps.length) HC.i = 0;
+    const slides = ps.map((p, i) => {
+      const off = offPct(p), on = S.savedKeys.has(p.key), sc = storeOf(p.domain);
+      const sub = `${esc(p.store)}${sc && sc.cat ? ' · ' + esc(catName(sc.cat)) : ''}. ${off >= 5 ? `${off}% off right now, ` : ''}${money(p.price, p.currency)}${p.compare ? ` <s>${money(p.compare, p.currency)}</s>` : ''}.`;
+      return `<div class="hs${i === HC.i ? ' on' : ''}" aria-hidden="${i === HC.i ? 'false' : 'true'}"><button class="hs-img" data-pp="${esc(p.key)}" tabindex="-1" title="${esc(p.title)}"><img src="${esc(SH.img(p.image, 1600))}" alt="" ${i ? 'loading="lazy" ' : ''}decoding="async" data-drop-img></button>
+        <div class="hs-tx"><button class="hero-store fl" data-sopen="${esc(p.domain)}">${logoHTML(p.host, p.store, 'sm')}<span>${esc(p.store)}</span></button><h1>${esc(p.title)}</h1><p class="hs-sub">${sub}</p>
+          <div class="hero-acts"><button class="btn btn-solid big" data-pp="${esc(p.key)}">View the piece${I.fwd}</button><button class="btn big saveb${on ? ' on' : ''}" data-psave="${esc(p.key)}">${I.heart}<span>${on ? 'Saved' : 'Save'}</span></button>
+          ${ps.length > 1 ? `<span class="hs-ctl"><span class="hs-dots">${ps.map((_, k) => `<button class="hdot fl${k === HC.i ? ' on' : ''}" data-hdot="${k}" aria-label="Slide ${k + 1}"><i></i></button>`).join('')}</span><button class="ibtn fl hs-pause" data-hpause aria-label="${HC.paused ? 'Play' : 'Pause'}" title="${HC.paused ? 'Play' : 'Pause'}">${HC.paused ? I.play : I.pause}</button></span>` : ''}</div></div></div>`;
+    }).join('');
+    return slides;
   }
-  function paintHero() { const el = $('#hero'); if (el) { el.innerHTML = heroHTML(); hydrate(el); } }
-  function setHero(F) { const h = heroPick(F.items); F.heroKey = h ? h.key : ''; if (h) S.pmap.set(h.key, h); }
-  const feedHTML = (items) => items.filter(p => p.key !== S.feed.heroKey).map(pcHTML).join('');
+  function heroArm() {
+    clearTimeout(HC.t); HC.t = 0;
+    if (HC.paused || HC.hover || document.hidden || still() || S.view !== 'home' || $$('#hero .hs').length < 2) return;
+    HC.t = setTimeout(() => { HC.t = 0; heroTo(HC.i + 1); }, 7000);
+  }
+  function heroTo(i) {
+    const sl = $$('#hero .hs'); if (!sl.length) return;
+    HC.i = (i + sl.length) % sl.length;
+    sl.forEach((x, k) => { x.classList.toggle('on', k === HC.i); x.setAttribute('aria-hidden', k === HC.i ? 'false' : 'true'); });
+    $$('#hero .hdot').forEach(d => d.classList.toggle('on', +d.dataset.hdot === HC.i));
+    heroArm();
+  }
+  function heroPause() { HC.paused = !HC.paused; for (const b of $$('#hero [data-hpause]')) { b.innerHTML = HC.paused ? I.play : I.pause; b.title = HC.paused ? 'Play' : 'Pause'; b.setAttribute('aria-label', b.title); } heroArm(); }
+  function paintHero() { const el = $('#hero'); if (el) { el.innerHTML = heroHTML(); hydrate(el); heroArm(); } paintCcats(); }
+  function setHero(F) { const hs = heroPicks(F.items); F.heroKeys = hs.map(h => h.key); F.heroKey = F.heroKeys[0] || ''; for (const h of hs) S.pmap.set(h.key, h); }
+  // 1.8: the round category chips at the top of Discover, each with a real picture from that kind of store (the last one
+  // seen is kept), or the category's letter until there is one
+  const CAT_PIC = store.get('drop-catpics', {});
+  function notePics(items) {
+    let ch = false;
+    for (const p of items) { if (!p.image) continue; const c = (storeOf(p.domain) || {}).cat || p.cat; if (c && !CAT_PIC[c]) { CAT_PIC[c] = p.image; ch = true; } if (!CAT_PIC['']) { CAT_PIC[''] = p.image; ch = true; } }
+    if (ch) store.set('drop-catpics', CAT_PIC);
+  }
+  function ccatsHTML() {
+    return FEED_CATS.map(([id, n]) => { const u = CAT_PIC[id]; return `<button class="cchip fl${S.feed.cat === id ? ' on' : ''}" data-fcat="${id}" data-ctop><span class="cc-pic">${u ? `<img src="${esc(SH.img(u, 160))}" alt="" decoding="async" data-drop-img>` : ''}<b>${esc(n.slice(0, 1))}</b></span><span class="cc-n">${esc(n)}</span></button>`; }).join('');
+  }
+  function paintCcats() { notePics(S.feed.items); const el = $('#ccats'); if (el && el.dataset.n !== String(Object.keys(CAT_PIC).length)) { el.dataset.n = Object.keys(CAT_PIC).length; el.innerHTML = ccatsHTML(); } }
+  // 1.8: "Continue": products you opened lately (kept here, at most 16), then saved Shopify pieces
+  const SEEN_K = 'drop-seen';
+  function noteSeen(p) {
+    if (!p || !p.key || !p.title) return;
+    const slim = { key: p.key, title: p.title, image: p.image || (p.images || [])[0] || '', price: p.price, compare: p.compare, currency: p.currency, domain: p.domain, host: p.host, base: p.base, handle: p.handle, store: p.store, available: p.available !== false, images: [], variants: [], options: [] };
+    store.set(SEEN_K, [slim, ...store.get(SEEN_K, []).filter(x => x.key !== p.key)].slice(0, 16));
+  }
+  function continueItems() {
+    const out = [], seen = new Set();
+    for (const p of S.info.selftest ? [] : store.get(SEEN_K, [])) if (p && p.key && !seen.has(p.key)) { seen.add(p.key); out.push(p); }
+    for (const it of S.saved) {
+      if (!it.shopify || !it.shopify.handle) continue; const k = skey(it); if (seen.has(k)) continue; seen.add(k);
+      const domain = domainOfBase(it.shopify.base);
+      out.push({ key: k, title: it.name, image: it.image, price: it.price, currency: it.currency, domain, host: hostOf(it.shopify.base), base: it.shopify.base, handle: it.shopify.handle, store: it.store || (storeOf(domain) || {}).name || domain, available: it.availability !== 'out', images: [], variants: [], options: [] });
+    }
+    return out.slice(0, 14);
+  }
+  function continueHTML() {
+    const L = continueItems(); if (L.length < 2) return '';
+    return `<section class="shelf-sec cont"><div class="sec-h"><span class="eye">Pick up where you left off</span><h2>Continue</h2><span class="sp"></span><button class="ibtn fl sh-arr" data-shelf="-1" aria-label="Back" title="Back">${I.back}</button><button class="ibtn fl sh-arr" data-shelf="1" aria-label="More" title="More">${I.fwd}</button></div><div class="shelf big">${L.map(pcHTML).join('')}</div></section>`;
+  }
+  const feedHTML = (items) => { const hk = S.feed.heroKeys || []; return items.filter(p => !hk.includes(p.key)).map(pcHTML).join(''); };
   function renderHome() {
     const F = S.feed;
     if (F.items.length && !F.heroKey) setHero(F);
-    setView(`<section class="hero" id="hero">${heroHTML()}</section>`
+    notePics(F.items);
+    setView(`<nav class="ccats" id="ccats" data-n="${Object.keys(CAT_PIC).length}">${ccatsHTML()}</nav>`
+      + `<section class="hero hero2" id="hero">${heroHTML()}</section>`
+      + `<div id="cont">${continueHTML()}</div>`
       + `<div class="because" id="because">${becauseHTML()}</div>`
       + `<div class="home-top" id="home-top">${homeTopHTML()}</div>`
       + `<div class="sec-h feed-h"><span class="eye">The feed</span><h2>Picked for you</h2><span class="sp"></span><span class="sub">${S.favs.length ? 'Stores you follow come first' : 'Follow stores to see more of them'}</span></div>`
-      + `<nav class="cats" id="feed-cats">${FEED_CATS.map(([id, n]) => `<button class="cat${F.cat === id ? ' on' : ''}" data-fcat="${id}">${esc(n)}</button>`).join('')}</nav>`
+      + `<nav class="cats" id="feed-cats">${FEED_CATS.map(([id, n]) => `<button class="cat fl${F.cat === id ? ' on' : ''}" data-fcat="${id}">${esc(n)}</button>`).join('')}</nav>`
       + `<div class="mosaic" id="feed">${feedHTML(F.items)}${!F.items.length && !F.done ? skelHTML(12) : ''}</div><div class="feed-more" id="feed-more"></div>`, 'home');
     paintMore();
+    const hero = $('#hero');
+    if (hero) { hero.addEventListener('pointerenter', () => { HC.hover = true; heroArm(); }); hero.addEventListener('pointerleave', () => { HC.hover = false; heroArm(); }); hero.addEventListener('focusin', () => { HC.hover = true; heroArm(); }); hero.addEventListener('focusout', () => { HC.hover = false; heroArm(); }); }
+    heroArm();
     if (!F.items.length && !F.done) { if (!fromCache()) loadFeed(); }
     watchMore();
     loadBecause();
@@ -380,7 +446,32 @@
     if (!s) { openStore(domain); return; }
     // browsing never opens a store's website: every store gets Drop's own page; only stores that share their products fill it
     push('store'); S.st = { domain, items: [], page: 0, more: !!s.shopify, loading: false, q: '', results: null, failed: false, native: !!s.shopify };
-    render(); if (s.shopify) loadStore();
+    render(); if (s.shopify) loadStore(); else loadSimilar(S.st);
+  }
+  // 1.8: a store that does not share its products still gets a full page: its banner and Open button, then stores in
+  // the same category that Drop can show, with a few real products from each
+  function simStores(s) {
+    const sh = S.stores.filter(x => x.shopify && x.domain !== s.domain);
+    const same = sh.filter(x => x.cat === s.cat), fav = (x) => (S.favs.includes(x.domain) ? 0 : 1);
+    const pick = [...same.sort((a, b) => fav(a) - fav(b)), ...sh.filter(x => x.cat === 'dept' || x.cat === 'indie')].filter((x, i, a) => a.indexOf(x) === i);
+    return pick.slice(0, 5);
+  }
+  async function loadSimilar(T) {
+    const s = storeOf(T.domain); if (!s) return;
+    const list = simStores(s); T.sim = { stores: list, items: null };
+    const rs = await Promise.all(list.slice(0, 4).map(x => G.shopStore(x.domain, 1).catch(() => null)));
+    if (S.st !== T) return;
+    const cols = rs.map(r => (r && r.items ? r.items.filter(p => p.image).slice(0, 4) : []));
+    const items = []; for (let i = 0; i < 4; i++) for (const c of cols) if (c[i]) items.push(c[i]);
+    T.sim.items = items;
+    const el = S.view === 'store' && $('#st-sim'); if (el) { el.innerHTML = simHTML(T); hydrate(el); reveal(el, '.pc'); }
+  }
+  function simHTML(T) {
+    const M = T.sim; if (!M || !M.stores.length) return '';
+    const s = storeOf(T.domain) || { name: T.domain };
+    return `<section class="shelf-sec sim"><div class="sec-h"><span class="eye">Shop right here instead</span><h2>Similar stores that Drop can show</h2><span class="sp"></span><button class="ibtn fl sh-arr" data-shelf="-1" aria-label="Back" title="Back">${I.back}</button><button class="ibtn fl sh-arr" data-shelf="1" aria-label="More" title="More">${I.fwd}</button></div>
+      <div class="sim-stores">${M.stores.map(x => `<button class="sim-st fl" data-store="${esc(x.domain)}">${logoHTML(x.domain, x.name, 'sm')}<b>${esc(x.name)}</b><span>${esc(catName(x.cat))}</span></button>`).join('')}</div>
+      <div class="shelf big">${M.items ? M.items.map(pcHTML).join('') : skelHTML(6)}</div>${M.items && !M.items.length ? `<p class="sim-none">These stores did not answer just now. Open ${esc(s.name)} to shop there.</p>` : ''}</section>`;
   }
   function renderStore() {
     const T = S.st; if (!T) { go('stores'); return; }
@@ -400,6 +491,7 @@
         ${!T.native ? `<div class="st-note"><div class="eye">Shop on their site</div><h2>${esc(s.name)} does not share its products</h2><p>Drop can show products right here only for stores that publish them. Open ${esc(s.name)} to shop there${WEB() ? '' : '; Drop still reads prices and orders on its pages'}.</p><button class="btn btn-solid big" data-visit="${esc(s.domain)}">${I.ext}Open ${esc(s.name)}</button></div>` : ''}
       </section>
       <div class="st-bar"><form class="st-search" id="st-search"><label class="filt-w">${I.search}<input id="st-q" class="filt" placeholder="Search ${esc(s.name)}" value="${esc(T.q)}" autocomplete="off" spellcheck="false"></label>${T.results ? '<button type="button" class="btn btn-ghost" data-st-clear>Clear</button>' : ''}</form><span class="sp"></span><span class="st-count">${T.results ? plural(T.results.length, 'result') : T.items.length ? plural(T.items.length, 'piece') + (T.more ? ' so far' : '') : T.loading ? 'Loading the collection' : T.native ? '' : 'Search opens the store'}</span></div>
+      ${!T.native ? `<div id="st-sim">${simHTML(T)}</div>` : ''}
       ${T.results && !T.results.length ? emptyHTML({ glyph: I.search, title: 'Nothing by that name', text: `${esc(s.name)} has nothing matching "${esc(T.q)}". Try another word.` }) : ''}
       ${T.failed && !list.length ? emptyHTML({ glyph: I.offline, title: 'This store did not answer', text: 'It may be closed for now or busy. You can still visit its site.', acts: `<button class="btn btn-solid" data-visit="${esc(s.domain)}">${I.ext}Visit site</button>` }) : ''}
       <div class="pgrid2" id="sgrid">${list.map(pcHTML).join('')}${!list.length && T.loading ? skelHTML(12) : ''}</div>
@@ -431,7 +523,7 @@
     const [full, more] = await Promise.all([G.shopProduct(p.domain, p.handle).catch(() => null), G.shopStore(p.domain, 1).catch(() => null)]);
     if (S.pp !== T) return;
     T.loading = false;
-    if (full) { T.p = full; S.pmap.set(full.key, full); pickDefault(); learn(full, 'view'); }
+    if (full) { T.p = full; S.pmap.set(full.key, full); pickDefault(); learn(full, 'view'); noteSeen(full); }
     else if (!p.title) { T.missing = true; }
     T.more = more && more.items ? more.items.filter(x => x.key !== p.key).slice(0, 10) : [];
     if (S.view === 'product') { const y = view.scrollTop; renderProduct(); view.scrollTop = y; }
@@ -543,7 +635,7 @@
     const tr = trend(it), av = AVAIL[it.availability];
     const cols = [...new Set([...(S.settings.collections || []), ...S.saved.map(s => s.collection).filter(Boolean)])];
     return `<div class="pcard${tr && tr.down ? ' dropped' : ''}" data-sid="${esc(it.id)}">
-      <div class="p-img go" data-sopen-saved="${esc(it.id)}">${it.image ? `<img alt="" data-pimg="${esc(it.image)}" data-drop-img>` : ''}<span class="p-ph">${logoHTML(it.host || hostOf(it.url), it.store, 'pl')}</span></div>
+      <div class="p-img go" data-sopen-saved="${esc(it.id)}">${it.image ? `<img alt="" data-pimg="${esc(it.image)}" data-drop-img>` : ''}<span class="p-ph">${logoHTML(it.host || hostOf(it.url), it.store, 'pl')}</span>${it.price != null ? `<span class="pc-pill${tr && tr.down ? ' sale' : ''}">${money(it.price, it.currency)}</span>` : ''}</div>
       ${tr && tr.down ? `<span class="p-badge">${I.down}${tr.pct}% off</span>` : ''}${it.availability === 'out' ? '<span class="p-badge out">Sold out</span>' : ''}
       <button class="ibtn p-bell bell${it.notify === false ? '' : ' on'}" data-notify="${esc(it.id)}" title="${it.notify === false ? 'Price alerts off' : 'Price alerts on'}">${I.bell}</button>
       <div class="p-body">
@@ -992,13 +1084,12 @@
   // WHATS_NEW holds ONLY this version's changes. Rewrite it with every release.
   // version is the major.minor the screen belongs to; release is the exact version. It shows once per release, so a
   // patch shows its own changes to people who already saw the minor's.
-  const WHATS_NEW = { version: '1.7', release: '1.7.3', lead: 'Switch from Shop.', sub: 'Bring your orders, stores and saved items over in a few clicks.', fine: 'Version 1.7.3. Every feature you had is still here.', items: [
-    ['var(--accent)', I.download, 'Switch from Shop', 'Switch from Shop: bring your orders, stores and saved items over from Shop in a few clicks. You sign in on shop.app yourself; Drop never sees your password.'],
-    ['var(--accent)', I.truck, 'Parcels keep moving', 'Orders that come over with a tracking number are followed right away, like any other parcel in Orders.'],
-    ['var(--accent)', I.bag, 'Any Shopify store too', "Import from a Shopify store account: open the store's account page in Drop and bring its order history over."],
-    // shown only once Sign in with Google is switched on (the Settings card is hidden until then)
-    ['var(--accent)', I.globe, 'Sign in with Google to sync', 'Keep your saved items, orders and stores in step on every computer, through your own Google Drive. Settings, Account and sync.', 'sync'],
-    ['var(--accent)', I.spark, 'Easier to read', 'Small grey text is darker and clearer, Settings has a gear, product pictures sit calmly in dark mode, and the update button says Restart now.'],
+  const WHATS_NEW = { version: '1.8', release: '1.8.0', lead: 'A whole new look.', sub: 'Bigger pictures, rounder cards and a rail that is always there.', fine: 'Version 1.8.0. Every feature you had is still here.', items: [
+    ['var(--accent)', I.home, 'A new Discover', 'One big search at the top, round categories with real photos, and a full-width showcase of the best pieces from different stores. It turns on its own and stops when you point at it.'],
+    ['var(--accent)', I.reload, 'Continue', 'The products you opened lately, and the pieces you saved, wait for you in a shelf at the top of Discover.'],
+    ['var(--accent)', I.bag, 'Prices on the photos', 'Every card is bigger and rounder, with its price on a pill over the picture, on Discover, store pages and Saved.'],
+    ['var(--accent)', I.stores, 'The rail', 'Discover, Stores, Saved, Orders and Settings sit in a slim rail on the left, on every screen.'],
+    ['var(--accent)', I.spark, 'Stores that keep their products', 'Their pages now show similar stores Drop can show, with real products you can buy right here.'],
   ] };
   function intro(kind = 'welcome') {
     const el = $('#intro');
@@ -1082,7 +1173,10 @@
     if (d.psave) { e.stopPropagation(); kick(t, 0.6, 0.3); toggleSave(d.psave); return; }
     if (d.sopen) { e.stopPropagation(); if (S.view === 'store' && S.st && S.st.domain === d.sopen) return; openNativeStore(d.sopen); return; }
     if (d.sopenSaved && !e.target.closest('.ibtn')) { openSaved(d.sopenSaved); return; }
-    if (d.fcat != null) { setFeedCat(d.fcat); return; }
+    if (d.fcat != null) { setFeedCat(d.fcat); if ('ctop' in d) { const f = $('#feed-cats'); if (f) view.scrollTo({ top: Math.max(0, f.offsetTop - 90), behavior: still() ? 'auto' : 'smooth' }); } return; }
+    if (d.hdot != null) { heroTo(+d.hdot); return; }
+    if ('hpause' in d) { heroPause(); return; }
+    if (d.shelf) { const sh = t.closest('.shelf-sec') && $('.shelf', t.closest('.shelf-sec')); if (sh) sh.scrollBy({ left: +d.shelf * sh.clientWidth * 0.8, behavior: still() ? 'auto' : 'smooth' }); return; }
     if ('feedRetry' in d) { S.feed.done = false; S.feed.err = false; S.feed.cursor = S.feed.items.length ? S.feed.cursor : 0; if (!S.feed.items.length) { const g = $('#feed'); if (g) g.innerHTML = skelHTML(12); } loadFeed(); return; }
     if ('stMore' in d) { loadStore(); return; }
     if ('stClear' in d) { if (S.st) { S.st.results = null; S.st.q = ''; renderStore(); } return; }

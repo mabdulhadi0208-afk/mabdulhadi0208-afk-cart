@@ -24,7 +24,7 @@ app.on('window-all-closed', () => {});
 
 // runs in the page: every flow element in view, one per kind (class list plus its section), with where to point
 const FIND = `(() => {
-  const SEL = '.btn, .chip, .seg-b, .nav-btn, .ibtn, .pchip, .q-trig, .backb, .tab, .cmd-o, .cur-o, .set-nav button, .sr-st, .ov, .pc-save, .pp-nav, .num, .qty button';
+  const SEL = '.fl, .pc-pill, .btn, .chip, .seg-b, .nav-btn, .ibtn, .pchip, .q-trig, .backb, .tab, .cmd-o, .cur-o, .set-nav button, .sr-st, .ov, .pc-save, .pp-nav, .num, .qty button';
   const seen = new Set(), out = [];
   // ids from an earlier screen (the masthead stays) would point the checks at the wrong button
   for (const old of document.querySelectorAll('[data-flow-id]')) delete old.dataset.flowId;
