@@ -1084,12 +1084,10 @@
   // WHATS_NEW holds ONLY this version's changes. Rewrite it with every release.
   // version is the major.minor the screen belongs to; release is the exact version. It shows once per release, so a
   // patch shows its own changes to people who already saw the minor's.
-  const WHATS_NEW = { version: '1.8', release: '1.8.0', lead: 'A whole new look.', sub: 'Bigger pictures, rounder cards and a rail that is always there.', fine: 'Version 1.8.0. Every feature you had is still here.', items: [
-    ['var(--accent)', I.home, 'A new Discover', 'One big search at the top, round categories with real photos, and a full-width showcase of the best pieces from different stores. It turns on its own and stops when you point at it.'],
-    ['var(--accent)', I.reload, 'Continue', 'The products you opened lately, and the pieces you saved, wait for you in a shelf at the top of Discover.'],
-    ['var(--accent)', I.bag, 'Prices on the photos', 'Every card is bigger and rounder, with its price on a pill over the picture, on Discover, store pages and Saved.'],
-    ['var(--accent)', I.stores, 'The rail', 'Discover, Stores, Saved, Orders and Settings sit in a slim rail on the left, on every screen.'],
-    ['var(--accent)', I.spark, 'Stores that keep their products', 'Their pages now show similar stores Drop can show, with real products you can buy right here.'],
+  const WHATS_NEW = { version: '1.8', release: '1.8.1', lead: 'Many more stores.', sub: 'The directory now has about 11,500 real stores.', fine: 'Version 1.8.1. Every feature you had is still here.', items: [
+    ['var(--accent)', I.stores, 'About 11,500 stores', 'The directory grew from about 1,700 to about 11,500 stores, from every continent. Find them in Stores and in search.'],
+    ['var(--accent)', I.bag, '2,760 open right here', 'Many more stores now get their own page inside Drop, with real products and prices you can buy in one step.'],
+    ['var(--accent)', I.spark, 'Every one checked', 'Each new store was checked live: it is open, really sells things online, and is not adult, gambling, drugs, weapons or tobacco.'],
   ] };
   function intro(kind = 'welcome') {
     const el = $('#intro');
