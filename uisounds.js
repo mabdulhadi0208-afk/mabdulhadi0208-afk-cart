@@ -52,6 +52,13 @@
         g.gain.setValueAtTime(0.025 * v, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.006);
         s.connect(fl); fl.connect(g); g.connect(c.destination); s.start(t); s.stop(t + 0.012);
         s.onended = () => { try { s.disconnect(); fl.disconnect(); g.disconnect(); } catch {} };
+      } else if (kind === 'success') {
+        // 1.9: a calm two-note chime for a done thing (saved, in your cart): soft sines, a fifth apart
+        const t = c.currentTime;
+        voice(c, 'sine', 784, 784, 0.035 * v, 0.16, t); voice(c, 'sine', 1175, 1175, 0.03 * v, 0.26, t + 0.075);
+      } else if (kind === 'sheet') {
+        // 1.9: a sheet, panel or full-window view opening or closing: a very soft low swell, no click
+        voice(c, 'sine', 330, 440, 0.022 * v, 0.12);
       } else if (kind === 'on' || kind === 'off') {
         const a = kind === 'on' ? [880, 1320] : [1320, 880], t = c.currentTime;
         voice(c, 'triangle', a[0], a[0], 0.04 * v, 0.06, t); voice(c, 'triangle', a[1], a[1], 0.04 * v, 0.08, t + 0.06);
@@ -96,7 +103,9 @@
   }
   // a switch turning on rings a short rising pair, turning off a falling one
   const toggle = (onNow) => play(onNow ? 'on' : 'off');
-  const api = { init, play, hover, toggle, _st: st };
+  // 1.9: at most two extra soft cues, under the same setting: 'success' and 'sheet'
+  const cue = (k) => (k === 'success' || k === 'sheet' ? play(k) : false);
+  const api = { init, play, hover, toggle, cue, _st: st };
   root.UISounds = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -156,7 +156,7 @@ body.web { user-select: auto; }
   .rail .nav-btn.ic.active { color: var(--fg); background: none; --flow: color-mix(in srgb, var(--fg) 8%, transparent); --flow-fg: var(--fg); }
   .rail .nav-btn.ic .badge { top: 8px; right: auto; }
   .rail .nav-btn.ic.active .badge { color: var(--on-solid); background: var(--solid); }
-  .rail-sep, .rail-tip { display: none; }
+  .rail-sep, .rail-tip, .rail-pill { display: none; }
   .top { height: 56px; }
   .brand, .top-r, .top-r:empty { flex: 0 1 auto; }
   .brand { margin-right: auto; }

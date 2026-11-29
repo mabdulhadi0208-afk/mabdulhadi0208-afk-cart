@@ -66,6 +66,7 @@
     star: sv('<path d="M12 3.8l2.5 5.2 5.7.8-4.1 4 1 5.6L12 16.8 6.9 19.4l1-5.6-4.1-4 5.7-.8z"/>'),
     offline: sv('<path d="M3 9.5a14 14 0 0 1 18 0M6.5 13a9 9 0 0 1 11 0M10 16.5a4 4 0 0 1 4 0"/><path d="M4 4l16 16"/>'),
     play: sv('<path d="M8 5.5v13l10.5-6.5z"/>'), pause: sv('<path d="M9 5.5v13M15 5.5v13"/>'),
+    expand: sv('<path d="M14 4h6v6M10 20H4v-6M20 4l-6.5 6.5M4 20l6.5-6.5"/>'),
     laptop: sv('<rect x="4.5" y="5" width="15" height="10" rx="1.5"/><path d="M2.5 18.5h19"/>'),
   };
   const heart = (on) => `<svg viewBox="0 0 24 24" class="hrt${on ? ' on' : ''}"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>`;
@@ -131,6 +132,127 @@
     for (const e of els) io.observe(e);
   }
 
+  // ---------- 1.9 the immersive round: continuity, depth and calm confirmations ----------
+  // Shared-element morphs ride on the View Transitions API (Chromium): a card's photo becomes the product page's
+  // picture, a store tile becomes its banner, and back again. The update runs inside the transition, so nothing
+  // teleports; with Motion off, reduced motion, the self test or no API, the update just runs.
+  const cue = (k) => { if (window.UISounds && UISounds.cue) UISounds.cue(k); };
+  const canMorph = () => !!document.startViewTransition && !still() && !document.hidden && !S.info.selftest;
+  let morphing = null;
+  function morph(pairs, update) {
+    if (!pairs.length || !canMorph()) { update(); return; }
+    if (morphing) { try { morphing.skipTransition(); } catch {} }
+    const named = [];
+    const name = (el, n) => { if (el) { el.style.viewTransitionName = n; named.push(el); } };
+    for (const [from, n] of pairs) name(from, n);
+    const vt = document.startViewTransition(() => {
+      for (const el of named.splice(0)) el.style.viewTransitionName = '';
+      update();
+      for (const [, n, to] of pairs) { const el = typeof to === 'function' ? to() : null; name(el, n); }
+    });
+    morphing = vt;
+    vt.finished.catch(() => {}).then(() => { for (const el of named.splice(0)) el.style.viewTransitionName = ''; if (morphing === vt) morphing = null; });
+  }
+  // the photo of whatever was pressed: a feed card, a hero slide, a banner collage, a shelf card
+  const photoOf = (t) => { const c = t.closest('.pc, .hs, .st-col button, .pcard, .mini'); return c ? $('.pc-img img, .hs-img img, .p-img img, img', c) : null; };
+  const ppPhoto = () => $('#pp-track .slide img');
+  // headlines rise in word by word, once per screen per session
+  const WORDS = new Set();
+  function words(root, key) {
+    if (still() || WORDS.has(key)) return; WORDS.add(key);
+    for (const h of $$('.page-h h1, .st-tx h1, .srx-q, .e-title', root)) {
+      if (h.children.length || !h.textContent.trim()) continue;
+      h.innerHTML = h.textContent.trim().split(/\s+/).map((w, i) => `<span class="w" style="--w:${i}">${esc(w)}</span>`).join(' ');
+    }
+  }
+  // the rail's active pill is one layer that glides to the screen you are on
+  let pillReady = false;
+  function railPill() {
+    const pill = $('#rail-pill'), b = $('.rail .nav-btn.active'); if (!pill) return;
+    const rail = $('#rail'), vis = pill.offsetParent !== null; if (rail) rail.classList.toggle('pilled', vis && !!b);
+    if (!b) { pill.classList.remove('on'); return; }
+    pill.style.transform = `translateY(${b.offsetTop}px)`; pill.classList.add('on');
+    if (!pillReady) requestAnimationFrame(() => requestAnimationFrame(() => { pillReady = true; pill.classList.add('glide'); }));
+  }
+  // saving: the heart fills on a spring and the photo flies to Saved in the rail
+  function popHeart(key) { for (const b of $$(`[data-psave="${CSS.escape(key)}"]`)) { b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); setTimeout(() => b.classList.remove('pop'), 700); } }
+  function flyToSaved(btn) {
+    const dest = $('.rail .nav-btn[data-view="saved"]'); if (still() || !dest || !btn.animate) return;
+    const img = photoOf(btn) || (S.view === 'product' ? ppPhoto() : null);
+    const a = (img || btn).getBoundingClientRect(), b = dest.getBoundingClientRect(); if (!a.width) return;
+    const f = document.createElement('div'); f.className = 'fly';
+    if (img && img.currentSrc) f.innerHTML = `<img alt="" src="${esc(img.currentSrc)}">`; else f.innerHTML = I.heart;
+    const sx = a.left + a.width / 2 - 32, sy = a.top + a.height / 2 - 32, dx = b.left + b.width / 2 - 32 - sx, dy = b.top + b.height / 2 - 32 - sy;
+    f.style.transform = `translate(${sx}px, ${sy}px)`; document.body.appendChild(f);
+    const at = (x, y, s) => `translate(${sx + x}px, ${sy + y}px) scale(${s})`;
+    f.animate([{ transform: at(0, 0, 1), opacity: 0 }, { transform: at(0, -14, 1.06), opacity: 1, offset: 0.16 }, { transform: at(dx * 0.45, dy * 0.45 - 70, 0.7), opacity: 1, offset: 0.55 }, { transform: at(dx, dy, 0.22), opacity: 0.15 }],
+      { duration: 820, easing: 'cubic-bezier(.45,0,.25,1)' }).onfinish = () => { f.remove(); kick(dest, 0.8, 0.5); };
+  }
+  // a calm confirmation: a check that draws itself, and the soft success sound
+  const CHECK = '<svg class="ok-draw" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  // sheets and dialogs: the page behind recedes a little
+  const recede = (on) => document.body.classList.toggle('receded', !!on && !still());
+
+  // ---------- 1.9 the immersive gallery: the product's pictures fill the window; arrows, swipe, Esc ----------
+  const IM = { el: null, i: 0, n: 0, t: 0, drag: null, moved: false, wl: false };
+  function immOpen(start = 0) {
+    const T = S.pp; if (!T || !T.p) return;
+    const v = curVariant(), imgs = [...new Set([...(v && v.image ? [v.image] : []), ...(T.p.images || [])])].slice(0, 12);
+    if (!imgs.length) return;
+    let el = IM.el;
+    if (!el) { el = IM.el = document.createElement('div'); el.id = 'imm'; el.className = 'imm'; el.hidden = true; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Pictures'); document.body.appendChild(el); immWire(el); }
+    IM.i = Math.max(0, Math.min(imgs.length - 1, start)); IM.n = imgs.length;
+    el.innerHTML = `<div class="imm-track" style="--i:${IM.i}">${imgs.map((u, i) => `<figure class="imm-slide"><img src="${esc(SH.img(u, 2000))}" alt="" ${Math.abs(i - IM.i) > 1 ? 'loading="lazy" ' : ''}decoding="async" draggable="false"></figure>`).join('')}</div>
+      <div class="imm-chrome"><div class="imm-top"><div class="imm-id"><span class="eye">${esc((storeOf(T.p.domain) || {}).name || T.p.store || '')}</span><b>${esc(T.p.title || '')}</b></div><span class="imm-n" id="imm-n"></span><button class="ibtn imm-x" data-imm-x aria-label="Close" title="Close (Esc)">${I.x}</button></div>
+        ${imgs.length > 1 ? `<button class="ibtn imm-nav l" data-imm="-1" aria-label="Previous picture">${I.back}</button><button class="ibtn imm-nav r" data-imm="1" aria-label="Next picture">${I.fwd}</button>
+        <div class="imm-thumbs">${imgs.map((u, i) => `<button class="imm-th" data-imm-to="${i}" aria-label="Picture ${i + 1}"><img src="${esc(SH.img(u, 160))}" alt="" decoding="async" draggable="false"></button>`).join('')}</div>` : ''}</div>`;
+    immPaint(false);
+    const from = ppPhoto();
+    morph([[from, 'drop-photo', () => $$('.imm-slide img', el)[IM.i]]], () => { el.hidden = false; el.classList.add('on'); document.body.classList.add('immersed'); });
+    cue('sheet'); immWake();
+  }
+  function immClose() {
+    const el = IM.el; if (!el || el.hidden) return;
+    clearTimeout(IM.t); IM.t = 0;
+    if (S.pp && IM.i !== S.pp.img) galTo(IM.i);
+    const from = $$('.imm-slide img', el)[IM.i];
+    morph([[from, 'drop-photo', () => $$('#pp-track .slide img')[IM.i] || ppPhoto()]], () => { el.classList.remove('on', 'idle'); el.hidden = true; document.body.classList.remove('immersed'); el.innerHTML = ''; });
+    cue('sheet');
+  }
+  function immPaint(anim = true) {
+    const el = IM.el; if (!el) return; const tr = $('.imm-track', el); if (!tr) return;
+    tr.classList.toggle('anim', anim && !still()); tr.style.transform = ''; tr.style.setProperty('--i', IM.i);
+    const n = $('#imm-n'); if (n) n.textContent = IM.n > 1 ? `${IM.i + 1} / ${IM.n}` : '';
+    $$('.imm-th', el).forEach((b, k) => b.classList.toggle('on', k === IM.i));
+  }
+  const immTo = (i) => { if (!IM.n) return; IM.i = (i + IM.n) % IM.n; immPaint(); immWake(); };
+  // the chrome fades away while you look, and comes back when the pointer moves
+  function immWake() { const el = IM.el; if (!el) return; el.classList.remove('idle'); clearTimeout(IM.t); IM.t = setTimeout(() => { IM.t = 0; if (!el.hidden) el.classList.add('idle'); }, 2400); }
+  function immWire(el) {
+    el.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const b = e.target.closest('button');
+      if (b && 'immX' in b.dataset) return immClose();
+      if (b && b.dataset.imm) return immTo(IM.i + +b.dataset.imm);
+      if (b && b.dataset.immTo) return immTo(+b.dataset.immTo);
+      if (!b && !e.target.closest('img') && !IM.moved) immClose();
+    });
+    el.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || e.target.closest('button') || IM.n < 2) return;
+      const tr = $('.imm-track', el); IM.moved = false; IM.drag = { x: e.clientX, w: el.clientWidth, tr, dx: 0 };
+      tr.classList.remove('anim'); try { el.setPointerCapture(e.pointerId); } catch {}
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (!IM.t || el.classList.contains('idle')) immWake();
+      const d = IM.drag; if (!d) return; const dx = e.clientX - d.x; if (Math.abs(dx) > 6) IM.moved = true;
+      d.dx = dx; d.tr.style.transform = `translateX(calc(${-IM.i * 100}% + ${Math.round(dx)}px))`;
+    }, { passive: true });
+    const end = () => { const d = IM.drag; if (!d) return; IM.drag = null; const dx = d.dx || 0; if (Math.abs(dx) > d.w * 0.12) immTo(IM.i + (dx < 0 ? 1 : -1)); else immPaint(); setTimeout(() => { IM.moved = false; }, 0); };
+    el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+    el.addEventListener('wheel', (e) => { if (Math.abs(e.deltaX) > 30 && Math.abs(e.deltaX) > Math.abs(e.deltaY) && !IM.wl) { IM.wl = true; setTimeout(() => { IM.wl = false; }, 450); immTo(IM.i + (e.deltaX > 0 ? 1 : -1)); } }, { passive: true });
+  }
+  const immOn = () => !!(IM.el && !IM.el.hidden);
+
   // ---------- money, dates ----------
   // 1.5: every price in the currency the person picked (src/currency.js). Converted prices carry a quiet marker and the
   // store's own price in their tooltip; with no rates yet (or "Store's own currency") the store's price shows as it is.
@@ -178,8 +300,10 @@
   }
 
   // ---------- screens ----------
+  // 1.9: empty states are a small composition: three paper cards fanned out, the glyph on the middle one, an emerald
+  // seal and hairline rings behind; it settles once and then stays still
   function emptyHTML({ glyph, title, text, acts = '' }) {
-    return `<div class="empty"><div class="e-orb">${glyph}</div><div class="e-title">${title}</div><div class="e-tx">${text}</div>${acts ? `<div class="e-acts">${acts}</div>` : ''}</div>`;
+    return `<div class="empty"><div class="e-comp" aria-hidden="true"><i class="e-ring"></i><i class="e-ring r2"></i><i class="e-card c1"></i><i class="e-card c3"></i><span class="e-card c2"><span class="e-orb">${glyph}</span><i class="e-line"></i><i class="e-line s"></i></span><i class="e-seal"></i></div><div class="e-title">${title}</div><div class="e-tx">${text}</div>${acts ? `<div class="e-acts">${acts}</div>` : ''}</div>`;
   }
   const pageHead = (title, sub = '', acts = '', eye = '') => `<div class="page-h"><div>${eye ? `<div class="eye">${eye}</div>` : ''}<h1>${title}</h1>${sub ? `<p>${sub}</p>` : ''}</div>${acts ? `<div class="acts">${acts}</div>` : ''}</div>`;
   let lastKey = '';
@@ -189,7 +313,7 @@
     const ae = document.activeElement, focusId = ae && ae.id && view.contains(ae) ? ae.id : '', caret = focusId && 'selectionStart' in ae ? ae.selectionStart : -1;
     view.innerHTML = `<div class="view-in${fresh ? ' fresh' : ''}">${html}</div>`;
     view.scrollTop = keep;
-    hydrate(view); drawTimelines(view); if (fresh) reveal(view);
+    hydrate(view); drawTimelines(view); if (fresh) { reveal(view); words(view, key); }
     if (focusId) { const f = document.getElementById(focusId); if (f) { f.focus(); if (caret >= 0) try { f.setSelectionRange(caret, caret); } catch {} } }
   }
   const VIEWS = ['home', 'stores', 'store', 'product', 'shop', 'search', 'saved', 'orders', 'settings'];
@@ -198,15 +322,22 @@
     document.body.dataset.view = S.view;
     const navv = TOP.includes(S.view) ? S.view : S.navOf;
     for (const b of $$('.nav-btn')) b.classList.toggle('active', b.dataset.view === navv);
+    railPill();
     ({ home: renderHome, stores: renderStores, store: renderStore, product: renderProduct, shop: renderShop, search: renderSearch, saved: renderSaved, orders: renderOrders, settings: renderSettings }[S.view] || renderHome)();
     syncBrowser();
   }
   // top-level screens reset the back stack; store and product pages push onto it
   function go(v) { if (!VIEWS.includes(v)) return; if (S.view === v && v !== 'search') return; if (TOP.includes(v)) { S.hist = []; S.navOf = v; } S.view = v; render(); }
   function push(v) { S.hist.push({ view: S.view, st: S.st, pp: S.pp, y: view.scrollTop, q: S.searchQ }); if (S.hist.length > 30) S.hist.shift(); if (TOP.includes(S.view)) S.navOf = S.view; S.view = v; }
-  function back() {
+  function back(instant = false) {
     const h = S.hist.pop(); if (!h) { go(S.navOf || 'home'); return; }
-    S.view = h.view; S.st = h.st; S.pp = h.pp; S.searchQ = h.q; lastKey = ''; render(); view.scrollTop = h.y;
+    // 1.9: the product's picture glides back into its card, a store's banner back into its tile
+    const pk = S.view === 'product' && S.pp && S.pp.p ? S.pp.p.key : '', sd = S.view === 'store' && S.st ? S.st.domain : '';
+    const toCard = () => { const b = pk && $(`[data-pp="${CSS.escape(pk)}"]`, view); return b ? photoOf(b) || $('img', b) : null; };
+    const toTile = () => sd ? $(`.stile[data-store="${CSS.escape(sd)}"], .stc[data-store="${CSS.escape(sd)}"]`, view) : null;
+    morph(instant ? [] : pk ? [[ppPhoto(), 'drop-photo', toCard]] : sd ? [[$('.st-head'), 'drop-store', toTile]] : [], () => {
+      S.view = h.view; S.st = h.st; S.pp = h.pp; S.searchQ = h.q; lastKey = ''; render(); view.scrollTop = h.y;
+    });
   }
   function badges() {
     const set = (id, n) => { const b = $(id); if (!b) return; b.textContent = n > 99 ? '99+' : n; b.classList.toggle('show', n > 0); };
@@ -240,7 +371,7 @@
     const was = S.saved.find(s => skey(s) === key);
     try {
       if (was) { await removeSavedUndo(was); }
-      else { const v = S.pp && S.pp.p && S.pp.p.key === key ? curVariant() : firstVariant(p); const it = await G.shopSave(p, v ? v.id : null); learn(p, 'save'); S.savedKeys.add(key); setSaved([it, ...S.saved.filter(s => s.id !== it.id)]); toast(`Saved. Drop watches the price${WEB() ? ' each time you open it' : ''}.`, 'ok', 'saved'); }
+      else { const v = S.pp && S.pp.p && S.pp.p.key === key ? curVariant() : firstVariant(p); const it = await G.shopSave(p, v ? v.id : null); learn(p, 'save'); S.savedKeys.add(key); setSaved([it, ...S.saved.filter(s => s.id !== it.id)]); popHeart(key); cue('success'); toast(`Saved. Drop watches the price${WEB() ? ' each time you open it' : ''}.`, 'ok', 'saved'); }
     } catch (e) { toast(errText(e), 'bad'); }
   }
 
@@ -294,8 +425,8 @@
   }
   function heroTo(i) {
     const sl = $$('#hero .hs'); if (!sl.length) return;
-    HC.i = (i + sl.length) % sl.length;
-    sl.forEach((x, k) => { x.classList.toggle('on', k === HC.i); x.setAttribute('aria-hidden', k === HC.i ? 'false' : 'true'); });
+    const was = HC.i; HC.i = (i + sl.length) % sl.length;
+    sl.forEach((x, k) => { x.classList.toggle('was', k === was && k !== HC.i); x.classList.toggle('on', k === HC.i); x.setAttribute('aria-hidden', k === HC.i ? 'false' : 'true'); });
     $$('#hero .hdot').forEach(d => d.classList.toggle('on', +d.dataset.hdot === HC.i));
     heroArm();
   }
@@ -588,11 +719,12 @@
     setView(`<nav class="crumbs"><button class="backb" data-back>${I.back}Back</button><span>/</span><button class="lnk" data-sopen="${esc(p.domain)}">${esc(sName)}</button><span>/</span><em>${esc(p.title || 'Product')}</em></nav>
       <div class="pp"><div class="pp-gal${imgs.length > 1 ? ' multi' : ''}">${imgs.length > 1 ? `<div class="pp-thumbs" id="pp-thumbs">${imgs.map((u, i) => `<button data-thumb="${i}"${i ? '' : ' class="on"'}><img src="${esc(SH.img(u, 160))}" alt="" loading="lazy" decoding="async" data-drop-img></button>`).join('')}</div>` : ''}
         <div class="pp-gwrap"><div class="pp-track" id="pp-track">${imgs.length ? imgs.map((u, i) => `<div class="slide"><img src="${esc(SH.img(u, 1000))}" alt="" ${i ? 'loading="lazy"' : ''} decoding="async" data-drop-img></div>`).join('') : `<div class="slide">${I.bag}</div>`}</div>
-        ${imgs.length > 1 ? `<button class="pp-nav l" data-gal="-1" title="Previous picture">${I.back}</button><button class="pp-nav r" data-gal="1" title="Next picture">${I.fwd}</button><div class="pp-dots" id="pp-dots">${imgs.map((_, i) => `<i${i ? '' : ' class="on"'}></i>`).join('')}</div>` : ''}<span class="pp-count">${imgs.length > 1 ? `${imgs.length} pictures` : ''}</span></div></div>
+        ${imgs.length > 1 ? `<button class="pp-nav l" data-gal="-1" title="Previous picture">${I.back}</button><button class="pp-nav r" data-gal="1" title="Next picture">${I.fwd}</button><div class="pp-dots" id="pp-dots">${imgs.map((_, i) => `<i${i ? '' : ' class="on"'}></i>`).join('')}</div>` : ''}<button class="ibtn pp-full" data-imm-open title="Full window (pictures fill the screen)" aria-label="Full window">${I.expand}</button><span class="pp-count">${imgs.length > 1 ? `${imgs.length} pictures` : ''}</span></div></div>
         <div class="pp-info" id="pp-info">${ppInfoHTML()}</div></div>
       ${p.desc ? `<section class="pp-story"><div class="eye">The piece</div><h2>About this item</h2><div class="pp-desc">${esc(p.desc)}</div></section>` : ''}
       ${T.more && T.more.length ? `<section class="shelf-sec"><div class="sec-h"><span class="eye">From the same store</span><h2>More from ${esc(p.store)}</h2><span class="sp"></span><button class="lnk" data-sopen="${esc(p.domain)}">View store</button></div><div class="shelf">${T.more.map(pcHTML).join('')}</div></section>` : ''}`, 'product|' + p.key);
     const tr = $('#pp-track');
+    if (tr) tr.addEventListener('click', (e) => { if (e.target.closest('.slide img')) immOpen(T.img || 0); }); // 1.9: the picture opens full window
     if (tr) { let q = false; tr.addEventListener('scroll', () => { if (q) return; q = true; requestAnimationFrame(() => { q = false; const i = Math.round(tr.scrollLeft / Math.max(1, tr.clientWidth)); if (i !== T.img) { T.img = i; $$('#pp-dots i').forEach((d, k) => d.classList.toggle('on', k === i)); $$('#pp-thumbs button').forEach((d, k) => d.classList.toggle('on', k === i)); } }); }, { passive: true }); }
   }
   const paintInfo = () => { const el = $('#pp-info'); if (el) { el.innerHTML = ppInfoHTML(); hydrate(el); } };
@@ -600,7 +732,14 @@
   async function buy() {
     const T = S.pp; if (!T) return; const p = T.p, v = curVariant();
     try {
-      if (v && v.id) { learn(p, 'buy'); await G.shopBuy(p.base, v.id, T.qty); toast(`Checkout at ${p.store}`, 'ok'); if (!WEB()) go('shop'); }
+      if (v && v.id) {
+        learn(p, 'buy'); const b = $('[data-buy]'); if (b) { b.disabled = true; b.classList.add('buying'); }
+        try { await G.shopBuy(p.base, v.id, T.qty); } finally { if (b && b.isConnected) { b.disabled = false; b.classList.remove('buying'); } }
+        // 1.9: a calm confirmation before checkout: the button settles into a check that draws itself, and a soft chime
+        if (b && b.isConnected) { b.classList.add('bought'); b.innerHTML = `${CHECK}<span>In your cart at ${esc(p.store)}</span>`; }
+        cue('success'); toast(`Checkout at ${p.store}`, 'ok');
+        if (!WEB()) { if (still() || S.info.selftest) go('shop'); else setTimeout(() => { if (S.view === 'product' && S.pp === T) go('shop'); }, 720); }
+      }
       else await openURL(p.url);
     } catch (e) { toast(errText(e), 'bad'); }
   }
@@ -671,13 +810,19 @@
   }
   function timelineHTML(o) {
     const step = o.step != null ? o.step : 0;
-    return `<div class="tl" data-step="${step}"><div class="tl-rail"><i class="tl-fill"></i></div>${STEPS.map((s, i) => `<div class="tl-st${i < step ? ' done' : i === step ? ' now' : ''}"><span class="tl-dot">${STEP_IC[i]}</span><span class="tl-l">${s}</span></div>`).join('')}</div>`;
+    return `<div class="tl" data-step="${step}" data-tk="${esc(o.id + ':' + step)}"><div class="tl-rail"><i class="tl-fill"></i></div><span class="tl-run"><i class="tl-van">${step >= 3 ? I.check : I.truck}</i></span>${STEPS.map((s, i) => `<div class="tl-st${i < step ? ' done' : i === step ? ' now' : ''}" style="--k:${i}"><span class="tl-dot">${STEP_IC[i]}</span><span class="tl-l">${s}</span></div>`).join('')}</div>`;
   }
-  function drawTimelines(root) { // the fill grows on a calm spring the first time a card appears
+  // 1.9: the first time an order (at this step) is seen, its journey plays: the line draws, each stop lights in turn and
+  // the parcel rides to where it is now. Seen again (a re-render, a refresh), it is simply there.
+  const TL_SEEN = new Set();
+  function drawTimelines(root) {
     for (const tl of $$('.tl:not([data-drawn])', root)) {
       tl.dataset.drawn = '1';
-      const fill = $('.tl-fill', tl), target = +tl.dataset.step / 3;
-      if (still()) fill.style.transform = `scaleX(${target})`; else requestAnimationFrame(() => { fill.style.transform = `scaleX(${target})`; }); // 1.6: it grows on a smooth ease
+      const fill = $('.tl-fill', tl), run = $('.tl-run', tl), target = +tl.dataset.step / 3, tk = tl.dataset.tk || '';
+      const set = () => { fill.style.transform = `scaleX(${target})`; if (run) run.style.transform = `translateX(${(target * 100).toFixed(2)}%)`; };
+      if (still() || TL_SEEN.has(tk)) { tl.classList.add('now-on'); set(); continue; }
+      TL_SEEN.add(tk); tl.classList.add('pre');
+      requestAnimationFrame(() => requestAnimationFrame(() => { tl.classList.remove('pre'); tl.classList.add('play'); set(); }));
     }
   }
   function ocardHTML(o, compact = false) {
@@ -876,6 +1021,10 @@
     pr.style.transform = `scaleX(${R.done ? 1 : R.total ? Math.max(0.04, R.answered / R.total) : 0.04})`; pr.parentElement.classList.toggle('done', R.done);
     fl.innerHTML = srRanked(R).length ? srChips(R) : '';
     g.innerHTML = srGrid(R); hydrate(g);
+    // 1.9: pieces that just arrived rise in, in a short stagger; those already shown stay put
+    if (!R.seen) R.seen = new Set();
+    let k = 0; const quiet = still();
+    for (const b of $$('.srx-grid .pc-open[data-pp]', g)) { const key = b.dataset.pp; if (R.seen.has(key)) continue; R.seen.add(key); if (!quiet && k < 16) { const c = b.closest('.pc'); c.classList.add('arrive'); c.style.setProperty('--i', k++); } }
   }
   async function renderSearch() {
     const q = S.searchQ.trim();
@@ -1007,14 +1156,14 @@
         ${o.number ? `<label class="field"><span>Carrier</span><select id="o-carrier">${Object.entries(groups).map(([r, cs]) => `<optgroup label="${esc(r)}">${cs.map(c => `<option value="${c.id}"${c.id === o.carrier ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</optgroup>`).join('')}</select></label>` : ''}
         <div class="actions">${o.open ? `<button class="btn btn-solid big" data-oopen="${esc(o.id)}">${I.ext}Open</button>` : ''}${o.status !== 'delivered' ? `<button class="btn big" data-odelivered="${esc(o.id)}">${I.check}Mark delivered</button>` : ''}<button class="btn big btn-ghost" data-oarch="${esc(o.id)}">${I.archive}${o.archived ? 'Unarchive' : 'Archive'}</button><button class="btn big btn-ghost" data-oremove="${esc(o.id)}">${I.trash}Remove</button></div></div>`;
     back.hidden = false; sh.hidden = false; hydrate(sh); drawTimelines(sh);
-    requestAnimationFrame(() => { back.classList.add('on'); sh.classList.add('on'); });
+    requestAnimationFrame(() => { back.classList.add('on'); sh.classList.add('on'); recede(true); }); cue('sheet');
     syncBrowser();
     const name = $('#o-name'); name.addEventListener('change', () => G.updateOrder(id, { name: name.value }).catch(() => {}));
     const car = $('#o-carrier'); if (car) car.addEventListener('change', () => G.updateOrder(id, { carrier: car.value }).then(() => toast('Carrier changed')).catch(() => {}));
   }
   function closeSheet() {
     const sh = $('#sheet'), back = $('#sheet-back'); if (sh.hidden) return;
-    sh.classList.remove('on'); back.classList.remove('on'); const tok = ++sheetTok;
+    sh.classList.remove('on'); back.classList.remove('on'); recede(false); cue('sheet'); const tok = ++sheetTok;
     setTimeout(() => { if (tok !== sheetTok) return; sh.hidden = true; back.hidden = true; sh.innerHTML = ''; syncBrowser(); }, outMs(420));
   }
 
@@ -1024,10 +1173,10 @@
     if (dlgDone) dlgDone(null);
     const d = $('#dlg'); dlgTok++; d.classList.remove('out');
     d.innerHTML = `<div class="dlg${wide ? ' wide' : ''}" role="dialog" aria-modal="true" style="--ic:${ic}"><div class="dlg-ic">${icon}</div><h2>${title}</h2>${lead ? `<p class="lead">${lead}</p>` : ''}${body}${input ? `<label class="field dlg-in"><input id="dlg-in" placeholder="${esc(input.placeholder || '')}" value="${esc(input.value || '')}" maxlength="40"></label>` : ''}<div class="dlg-acts">${buttons.map((b, i) => `<button class="btn big ${b.cls || ''}" data-dlg="${i}">${b.label}</button>`).join('')}</div></div>`;
-    d.hidden = false; syncBrowser();
+    d.hidden = false; syncBrowser(); recede(true); cue('sheet');
     setTimeout(() => { const f = $('#dlg-in') || $('.dlg-acts .btn:last-child', d); if (f) f.focus(); }, 40);
     return new Promise((resolve) => {
-      dlgDone = (v) => { dlgDone = null; const tk = ++dlgTok; d.classList.add('out'); resolve(v); setTimeout(() => { if (tk !== dlgTok) return; d.hidden = true; d.innerHTML = ''; d.classList.remove('out'); syncBrowser(); }, outMs(200)); };
+      dlgDone = (v) => { dlgDone = null; const tk = ++dlgTok; d.classList.add('out'); resolve(v); if ($('#sheet').hidden) recede(false); setTimeout(() => { if (tk !== dlgTok) return; d.hidden = true; d.innerHTML = ''; d.classList.remove('out'); syncBrowser(); }, outMs(200)); };
       d.onclick = (e) => { if (!dlgDone) return; const b = e.target.closest('[data-dlg]'); if (b) { const v = buttons[+b.dataset.dlg].value; dlgDone(v === 'input' ? ($('#dlg-in').value || '').trim() : v); } else if (e.target === d) dlgDone(null); };
       d.onkeydown = (e) => { if (!dlgDone) return; if (e.key === 'Enter' && input) { e.preventDefault(); dlgDone(($('#dlg-in').value || '').trim()); } if (e.key === 'Escape') dlgDone(null); };
     });
@@ -1084,10 +1233,11 @@
   // WHATS_NEW holds ONLY this version's changes. Rewrite it with every release.
   // version is the major.minor the screen belongs to; release is the exact version. It shows once per release, so a
   // patch shows its own changes to people who already saw the minor's.
-  const WHATS_NEW = { version: '1.8', release: '1.8.1', lead: 'Many more stores.', sub: 'The directory now has about 11,500 real stores.', fine: 'Version 1.8.1. Every feature you had is still here.', items: [
-    ['var(--accent)', I.stores, 'About 11,500 stores', 'The directory grew from about 1,700 to about 11,500 stores, from every continent. Find them in Stores and in search.'],
-    ['var(--accent)', I.bag, '2,760 open right here', 'Many more stores now get their own page inside Drop, with real products and prices you can buy in one step.'],
-    ['var(--accent)', I.spark, 'Every one checked', 'Each new store was checked live: it is open, really sells things online, and is not adult, gambling, drugs, weapons or tobacco.'],
+  const WHATS_NEW = { version: '1.9', release: '1.9.0', lead: 'Step inside.', sub: 'Drop now moves like a place you walk through, not a page you click.', fine: 'Version 1.9.0. Every feature you had is still here.', items: [
+    ['var(--accent)', I.expand, 'Pictures that fill the window', 'Open any product picture and it fills the whole window. Use the arrow keys or swipe, and press Esc to go back.'],
+    ['var(--accent)', I.spark, 'Nothing jumps any more', 'A product photo grows into its page and glides back into its card. A store tile opens into the store, and the highlight in the side bar slides to where you are.'],
+    ['var(--accent)', I.truck, 'Parcels on a journey', 'Each order draws its route the first time you see it, and the parcel rides along it to where it is now.'],
+    ['var(--accent)', I.heart, 'Saving you can feel', 'The heart fills with a little spring and the piece flies into Saved. Buy settles into a calm check before checkout, with a soft chime.'],
   ] };
   function intro(kind = 'welcome') {
     const el = $('#intro');
@@ -1097,7 +1247,7 @@
       ['var(--accent)', I.heart, 'Prices that fall', 'Save anything with a price. Drop watches it and tells you when it drops.'],
       ['var(--accent)', I.truck, 'Parcels that arrive', `${WEB() ? 'Paste any tracking number and Drop finds the carrier.' : 'Orders find their way in by themselves. Paste any tracking number too.'}`],
     ];
-    el.innerHTML = `<div class="in-stage">
+    el.innerHTML = `<i class="in-bar t" aria-hidden="true"></i><i class="in-bar b" aria-hidden="true"></i><div class="in-stage">
         <div class="in-side"><div class="in-bag"><svg viewBox="0 0 64 64"><use href="#drop-mark"/></svg></div>
           <div class="in-eye">${wn ? `What's new in Drop ${esc(WHATS_NEW.release || WHATS_NEW.version)}` : 'Welcome to Drop'}</div>
           <h1 class="in-title">${wn ? esc(WHATS_NEW.lead) : 'Every store. Every parcel.'}</h1>
@@ -1106,7 +1256,8 @@
         <div class="in-main"><div class="in-cards">${items.map(([c, ic, t, d], i) => `<div class="in-card" style="--c:${c};--i:${i}"><em>${String(i + 1).padStart(2, '0')}</em><div><b>${t}</b><p>${d}</p></div><span>${ic}</span></div>`).join('')}</div>
           <div class="in-acts"><button class="btn btn-solid big in-go" data-intro-done>${wn ? "Let's go" : 'Start shopping'}${I.fwd}</button>${!WEB() ? `<button class="btn big in-go" data-intro-switch>${shopMark()}Switch from Shop</button>` : ''}</div></div>
       </div>`;
-    el.hidden = false; el.className = 'intro ' + kind; syncBrowser();
+    { const h = $('.in-title', el); if (h && !still()) h.innerHTML = h.textContent.trim().split(/\s+/).map((w, i) => `<span class="w" style="--w:${i}">${esc(w)}</span>`).join(' '); }
+    el.hidden = false; el.className = 'intro ' + kind; syncBrowser(); cue('sheet');
     requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('play')));
     setTimeout(() => kick($('.in-bag', el), 0.6, 0.4), S.motion === 'off' ? 0 : 260);
     return new Promise(res => { el.onclick = (e) => { const sw = e.target.closest('[data-intro-switch]'); if (sw || e.target.closest('[data-intro-done]')) { if (sw) setTimeout(() => startSwitch('shop'), outMs(340)); el.onclick = null; el.classList.add('out'); setTimeout(() => { el.hidden = true; el.innerHTML = ''; el.className = 'intro'; syncBrowser(); res(); }, outMs(320)); } }; });
@@ -1167,8 +1318,9 @@
     if (d.setjump) { const el = document.getElementById(d.setjump); if (el) el.scrollIntoView({ block: 'start' }); return; }
     if (d.go) { go(d.go); return; }
     if ('back' in d) { back(); return; }
-    if (d.pp) { openProduct(d.pp); return; }
-    if (d.psave) { e.stopPropagation(); kick(t, 0.6, 0.3); toggleSave(d.psave); return; }
+    if ('immOpen' in d) { immOpen(S.pp ? S.pp.img : 0); return; }
+    if (d.pp) { const ph = photoOf(t); morph([[ph, 'drop-photo', ppPhoto]], () => { openProduct(d.pp); }); return; }
+    if (d.psave) { e.stopPropagation(); kick(t, 0.6, 0.3); if (!S.savedKeys.has(d.psave)) flyToSaved(t); toggleSave(d.psave); return; }
     if (d.sopen) { e.stopPropagation(); if (S.view === 'store' && S.st && S.st.domain === d.sopen) return; openNativeStore(d.sopen); return; }
     if (d.sopenSaved && !e.target.closest('.ibtn')) { openSaved(d.sopenSaved); return; }
     if (d.fcat != null) { setFeedCat(d.fcat); if ('ctop' in d) { const f = $('#feed-cats'); if (f) view.scrollTo({ top: Math.max(0, f.offsetTop - 90), behavior: still() ? 'auto' : 'smooth' }); } return; }
@@ -1197,7 +1349,7 @@
       if (S.storeCat === 'fav' && S.view === 'stores') render();
       return;
     }
-    if (d.store && !e.target.closest('.ibtn')) { openNativeStore(d.store); return; }
+    if (d.store && !e.target.closest('.ibtn')) { const tile = t.matches('.stile, .stc') ? t : null; morph([[tile, 'drop-store', () => $('.st-head')]], () => { openNativeStore(d.store); }); return; }
     if (d.saveTab) { try { const it = await G.save(+d.saveTab); toast(`Saved ${it.name}`, 'ok', 'saved'); } catch (err) { toast(errText(err), 'bad'); } return; }
     if (d.saveRecent) { e.stopPropagation(); try { const it = await G.saveRecent(d.saveRecent); toast(`Saved ${it.name}`, 'ok', 'saved'); } catch (err) { toast(errText(err), 'bad'); } return; }
     if (d.trackTab) { try { const o = await G.trackTab(+d.trackTab); toast(`Tracking ${o.number}`, 'ok', 'orders'); } catch (err) { toast(errText(err), 'bad'); } return; }
@@ -1394,6 +1546,7 @@
   }
   document.addEventListener('keydown', (e) => {
     if (e.key === '?' && !e.metaKey && !e.ctrlKey && !e.altKey && !/INPUT|SELECT|TEXTAREA/.test((document.activeElement || {}).tagName || '') && $('#dlg').hidden !== false) { e.preventDefault(); keySheet(); return; }
+    if (immOn()) { if (e.key === 'Escape') { e.preventDefault(); immClose(); return; } if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); immTo(IM.i + (e.key === 'ArrowRight' ? 1 : -1)); return; } }
     if (e.key === 'Escape') { if (!cmd.hidden) closeCmd(); else if (!$('#sheet').hidden) closeSheet(); else if (S.hist.length && !/INPUT|SELECT|TEXTAREA/.test((document.activeElement || {}).tagName || '')) back(); return; }
     const mod = isMac() ? e.metaKey : e.ctrlKey;
     if (mod && !e.altKey && keys(e.key.toLowerCase(), e.shiftKey)) e.preventDefault();
@@ -1473,6 +1626,6 @@
     G.ready();
     // first launch: the welcome; the first launch of a new version after an update: What's new (renderUpd)
     if (!store.get('drop-welcomed', false)) { store.set('drop-welcomed', true); store.set('drop-seen-' + WHATS_NEW.version, true); if (WHATS_NEW.release) store.set('drop-seen-' + WHATS_NEW.release, true); setTimeout(() => intro('welcome'), 350); }
-    window.__drop = { go, render, S, currencyPicker, money, intro, toast, dialog, openOrderSheet, closeSheet, renderUpd, trackInput, openProduct, openNativeStore, back, loadFeed };
+    window.__drop = { go, render, S, currencyPicker, money, intro, toast, dialog, openOrderSheet, closeSheet, renderUpd, trackInput, openProduct, openNativeStore, back: () => back(true), loadFeed }; // 1.9: back() from a script is instant (no morph), so the state is there when it returns
   })().catch(e => { console.warn('boot failed', e && e.message); G.ready(); });
 })();
