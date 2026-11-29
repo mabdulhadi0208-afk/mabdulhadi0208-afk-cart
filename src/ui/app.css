@@ -1215,3 +1215,178 @@ body[data-view="shop"] .view { padding-left: calc(var(--rail-w) + 34px); }
 .pc:hover .pc-pill::before, .pcard:hover .pc-pill::before { transform: translate(-50%, -50%) scale(1); transition-duration: var(--flow-in); }
 .pc:hover .pc-pill, .pcard:hover .pc-pill, .pc:hover .pc-pill s, .pcard:hover .pc-pill s, .pc:hover .pc-pill .cv::before { color: var(--flow-fg); transition-delay: var(--flow-flip-at); }
 .cat.fl:first-child { margin-left: 0; }
+
+/* =====================================================================
+   1.9, the immersive round. Screens are places you step into: shared-element morphs (View Transitions), a full-window
+   gallery, a hero with depth, a rail pill that glides, orders drawn as journeys, a heart that springs, a calm Buy
+   confirmation, composed empty states and search results that flow in. Still transform and opacity only (the drawn
+   check is a 20 px stroke), nothing loops, nothing left with will-change; Motion Off and reduced motion still it all.
+   ===================================================================== */
+
+/* continuity: the page cross-fades and rises; the shared photo or store glides between its two places */
+::view-transition-old(root) { animation: vt-out .26s var(--ease) both; }
+::view-transition-new(root) { animation: vt-in .42s var(--ease) both; }
+::view-transition-group(drop-photo), ::view-transition-group(drop-store) { animation-duration: .52s; animation-timing-function: cubic-bezier(.2, .8, .2, 1); }
+::view-transition-image-pair(drop-photo), ::view-transition-image-pair(drop-store) { isolation: auto; }
+::view-transition-old(drop-photo), ::view-transition-new(drop-photo) { animation-duration: .52s; height: 100%; object-fit: cover; overflow: clip; }
+::view-transition-old(drop-store), ::view-transition-new(drop-store) { animation-duration: .45s; }
+@keyframes vt-out { to { opacity: 0; transform: scale(.985); } }
+@keyframes vt-in { from { opacity: 0; transform: translateY(10px); } }
+
+/* headlines rise in word by word, once */
+.w { display: inline-block; animation: wrise .8s var(--ease) backwards; animation-delay: calc(.06s + var(--w, 0) * 55ms); }
+@keyframes wrise { from { opacity: 0; transform: translateY(.42em); } }
+
+/* depth: sheets and dialogs push the page back a little */
+.view-in { transition: transform .5s var(--ease), opacity .4s var(--ease); transform-origin: 50% 30vh; }
+body.receded .view-in { transform: scale(.985); opacity: .8; }
+
+/* the rail: one pill that glides to the screen you are on (a gentle spring, no wobble) */
+.rail .nav { position: relative; }
+.rail-pill { position: absolute; z-index: 0; left: 0; top: 0; width: 46px; height: 46px; border-radius: 50%; background: var(--solid); opacity: 0; pointer-events: none; }
+.rail-pill.on { opacity: 1; }
+.rail-pill.glide { transition: transform .62s cubic-bezier(.3, 1.25, .45, 1), opacity .3s var(--ease); }
+.rail .nav-btn.ic { z-index: 1; }
+.rail.pilled .nav-btn.ic.active { background: transparent; transition: color .35s var(--ease) .12s; }
+
+/* the hero: slides glide with depth. The incoming picture settles from a slow zoom, the outgoing one drifts away;
+   the words follow in a short stagger. The picture also drifts a few px with the page (a scroll-driven animation:
+   the compositor runs it, no script on scroll). */
+.hero2 .hs { transition: opacity 1s var(--ease); }
+.hero2 .hs-img img { transform: scale(1.1) translateX(1.5%); transition: transform 1.6s cubic-bezier(.2, .7, .2, 1); }
+.hero2 .hs.on .hs-img img { transform: scale(1.03); }
+.hero2 .hs.was .hs-img img { transform: scale(1) translateX(-2.5%); }
+.hero2 .hs .hs-tx > * { opacity: 0; transform: translateY(18px); transition: opacity .6s var(--ease), transform .8s var(--ease); }
+.hero2 .hs.on .hs-tx > * { opacity: 1; transform: none; }
+.hero2 .hs.on .hs-tx > :nth-child(2) { transition-delay: .12s; } .hero2 .hs.on .hs-tx > :nth-child(3) { transition-delay: .2s; } .hero2 .hs.on .hs-tx > :nth-child(4) { transition-delay: .28s; }
+.view { scroll-timeline: --dropv block; }
+.hero2 .hs:not(.sk) .hs-img { animation: heropx linear both; animation-timeline: --dropv; animation-range: 0 640px; }
+@keyframes heropx { from { transform: translateY(0); } to { transform: translateY(14px); } }
+.hero2 .hs-img { inset: -16px 0; }
+
+/* product page: the picture opens full window */
+.pp-track .slide img { cursor: zoom-in; }
+.pp-full { position: absolute; right: 16px; bottom: 16px; width: 38px; height: 38px; color: #15130f; background: #fcfbf8; box-shadow: inset 0 0 0 1px rgba(21, 19, 15, .1); --flow: #15130f; --flow-fg: #fcfbf8; }
+.pp-full svg { width: 16px; height: 16px; }
+.pp-full:hover { color: #fcfbf8; }
+
+/* the immersive gallery: the pictures fill the window on noir; the chrome fades while you look */
+.imm { position: fixed; inset: 0; z-index: 80; overflow: hidden; color: var(--on-noir); background: var(--noir); touch-action: pan-y; user-select: none; }
+.imm:not([hidden]) { animation: fade .35s var(--ease) backwards; }
+.imm-track { display: flex; height: 100%; transform: translateX(calc(var(--i, 0) * -100%)); }
+.imm-track.anim { transition: transform .62s cubic-bezier(.2, .8, .2, 1); }
+.imm-slide { position: relative; flex: 0 0 100%; height: 100%; margin: 0; }
+.imm-slide img { position: absolute; left: 96px; top: 84px; width: calc(100% - 192px); height: calc(100% - 204px); object-fit: contain; }
+.imm-chrome { position: absolute; inset: 0; pointer-events: none; transition: opacity .6s var(--ease); }
+.imm-chrome > * { pointer-events: auto; }
+.imm.idle .imm-chrome { opacity: 0; }
+.imm.idle { cursor: none; }
+.imm-top { position: absolute; left: 0; right: 0; top: 0; display: flex; align-items: center; gap: 16px; padding: 22px 26px 22px 34px; -webkit-app-region: drag; }
+.mac .imm-top { padding-left: 96px; }
+.imm-top > * { -webkit-app-region: no-drag; }
+.imm-id { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.imm-id .eye { color: var(--gold-n); }
+.imm-id b { font: 400 26px/1.1 var(--display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.imm-n { font: 500 11px/1 var(--font); letter-spacing: .16em; color: var(--noir-2); }
+.imm .ibtn { color: var(--on-noir); box-shadow: inset 0 0 0 1px var(--noir-line); --flow: var(--on-noir); --flow-fg: var(--noir); }
+.imm .ibtn:hover { color: var(--noir); }
+.imm-x { width: 44px; height: 44px; }
+.imm-nav { position: absolute; top: 50%; width: 52px; height: 52px; margin-top: -26px; }
+.imm-nav svg { width: 20px; height: 20px; }
+.imm-nav.l { left: 26px; } .imm-nav.r { right: 26px; }
+.imm-thumbs { position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%); display: flex; gap: 8px; padding: 6px; border-radius: 18px; background: rgba(244, 239, 229, .06); box-shadow: inset 0 0 0 1px var(--noir-line); }
+.imm-th { appearance: none; border: 0; margin: 0; padding: 0; width: 46px; height: 56px; border-radius: 12px; overflow: hidden; background: #fff; cursor: pointer; opacity: .5; transition: opacity .3s var(--ease), transform .4s var(--ease); }
+.imm-th:hover { opacity: .85; }
+.imm-th.on { opacity: 1; transform: translateY(-3px); }
+.imm-th img { width: 100%; height: 100%; object-fit: cover; display: block; }
+body.immersed .rail, body.immersed .top { opacity: 0; transition: opacity .3s var(--ease); }
+
+/* orders: the timeline is a journey. The line draws, each stop lights in turn, the parcel rides to where it is now */
+.tl { overflow-x: clip; } /* the riding layer is as wide as the line, so it must not widen a sheet */
+.tl-run { position: absolute; left: 12.5%; right: 12.5%; top: 0; height: 27px; pointer-events: none; transform: translateX(0); }
+.tl-van { position: absolute; left: 0; top: -19px; width: 22px; height: 22px; margin-left: -11px; border-radius: 50%; display: grid; place-items: center; color: var(--on-accent); background: var(--accent); box-shadow: 0 0 0 3px var(--card); }
+.tl-van svg { width: 12px; height: 12px; stroke-width: 2; }
+.tl[data-step="0"] .tl-van, .tl[data-step="3"] .tl-van { opacity: 0; }
+.tl.play .tl-fill { transition: transform 1.3s cubic-bezier(.45, 0, .2, 1) .15s; }
+.tl.play .tl-run { transition: transform 1.3s cubic-bezier(.45, 0, .2, 1) .15s; }
+.tl.pre .tl-st.done .tl-dot, .tl.pre .tl-st.now .tl-dot { background: var(--card); color: var(--fg3); box-shadow: inset 0 0 0 1px var(--line2); transform: scale(.86); }
+.tl.play .tl-dot { transition: background .35s var(--ease), color .35s var(--ease), box-shadow .35s var(--ease), transform .55s cubic-bezier(.3, 1.4, .5, 1); transition-delay: calc(.15s + var(--k, 0) * .42s); }
+.tl.pre .tl-van { opacity: 0; }
+.tl.play .tl-van { transition: opacity .3s var(--ease) .1s; }
+.sheet .tl-van, .ocard .tl-van { box-shadow: 0 0 0 3px var(--card); }
+.sheet .tl-van { box-shadow: 0 0 0 3px var(--bg); }
+
+/* saving: the heart fills on a spring; the photo flies into Saved */
+.pop svg { animation: hpop .62s cubic-bezier(.3, 1.5, .5, 1); }
+@keyframes hpop { 0% { transform: scale(1); } 22% { transform: scale(.72); } 60% { transform: scale(1.22); } 100% { transform: scale(1); } }
+.pc-save.pop::after, .saveb.sm.pop::after { content: ""; position: absolute; inset: 0; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--sale); pointer-events: none; animation: hring .6s var(--ease) forwards; }
+@keyframes hring { from { opacity: .9; transform: scale(.7); } to { opacity: 0; transform: scale(1.7); } }
+.fly { position: fixed; z-index: 90; left: 0; top: 0; width: 64px; height: 64px; border-radius: 50%; overflow: hidden; pointer-events: none; display: grid; place-items: center; color: var(--on-sale); background: var(--sale); box-shadow: 0 14px 30px -12px rgba(21, 19, 15, .55), 0 0 0 3px var(--card); }
+.fly img { width: 100%; height: 100%; object-fit: cover; }
+.fly svg { width: 26px; height: 26px; fill: currentColor; }
+
+/* Buy: a calm confirmation, a check that draws itself */
+.buy.buying { opacity: .82; }
+.buy.bought, .buy.bought:disabled { opacity: 1; color: var(--on-accent); background: var(--accent); box-shadow: none; animation: settle .5s cubic-bezier(.3, 1.3, .5, 1); }
+.buy.bought span { animation: rise .5s var(--ease) backwards .1s; }
+.ok-draw { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.ok-draw path { stroke-dasharray: 22; stroke-dashoffset: 22; animation: okdraw .5s cubic-bezier(.6, 0, .3, 1) .08s forwards; }
+@keyframes okdraw { to { stroke-dashoffset: 0; } }
+@keyframes settle { 0% { transform: scale(.96); } 100% { transform: none; } }
+body[data-motion="off"] .ok-draw path { stroke-dashoffset: 0; }
+
+/* empty states: a still composition with a clear next step */
+.empty { padding-top: 64px; }
+.e-comp { position: relative; width: 240px; height: 176px; margin-bottom: 26px; }
+.e-ring { position: absolute; left: 50%; top: 50%; width: 220px; height: 220px; margin: -110px 0 0 -110px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--line); }
+.e-ring.r2 { width: 150px; height: 150px; margin: -75px 0 0 -75px; box-shadow: inset 0 0 0 1px var(--line2); opacity: .7; }
+.e-card { position: absolute; left: 50%; top: 50%; width: 104px; height: 132px; margin: -66px 0 0 -52px; border-radius: 18px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line), 0 18px 36px -22px rgba(21, 19, 15, .45); }
+.dark .e-card { box-shadow: inset 0 0 0 1px var(--line2), 0 18px 36px -22px rgba(0, 0, 0, .9); }
+.e-card.c1 { transform: translateX(-54px) rotate(-11deg); opacity: .75; }
+.e-card.c3 { transform: translateX(54px) rotate(11deg); opacity: .75; }
+.e-card.c2 { display: flex; flex-direction: column; align-items: center; padding-top: 22px; box-sizing: border-box; gap: 9px; }
+.empty .e-card .e-orb { width: 52px; height: 52px; margin: 0 0 6px; color: var(--fg); box-shadow: inset 0 0 0 1px var(--line2); }
+.empty .e-card .e-orb svg { width: 22px; height: 22px; }
+.e-line { display: block; width: 62px; height: 5px; border-radius: 9px; background: color-mix(in srgb, var(--fg) 10%, transparent); }
+.e-line.s { width: 38px; }
+.e-seal { position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; margin: 44px 0 0 34px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 4px var(--bg); }
+.e-comp .c1 { animation: fan1 .9s cubic-bezier(.2, .8, .2, 1) backwards .05s; }
+.e-comp .c3 { animation: fan3 .9s cubic-bezier(.2, .8, .2, 1) backwards .05s; }
+.e-comp .c2 { animation: rise .7s var(--ease) backwards; }
+.e-comp .e-ring { animation: fade 1s var(--ease) backwards .15s; }
+.e-comp .e-seal { animation: sealin .6s cubic-bezier(.3, 1.5, .5, 1) backwards .45s; }
+@keyframes fan1 { from { opacity: 0; transform: translateX(0) rotate(0); } }
+@keyframes fan3 { from { opacity: 0; transform: translateX(0) rotate(0); } }
+@keyframes sealin { from { opacity: 0; transform: scale(0); } }
+
+/* search: a store chip's logo keeps its size (it is a span too, so it was stretched by .sr-st span) */
+.sr-st > .logo-t { flex: none; }
+/* search: pieces flow in as each store answers */
+.pc.arrive { animation: rise .55s var(--ease) backwards; animation-delay: calc(var(--i, 0) * 38ms); }
+
+/* the intro opens like a film: two noir bars part, then the title rises word by word */
+.in-bar { position: absolute; left: 0; right: 0; z-index: 3; height: 50%; background: var(--noir); pointer-events: none; transform: scaleY(0); }
+.in-bar.t { top: 0; transform-origin: 50% 0; } .in-bar.b { bottom: 0; transform-origin: 50% 100%; }
+.intro:not([hidden]) .in-bar { animation: curtain 1.05s cubic-bezier(.7, 0, .2, 1) backwards; }
+@keyframes curtain { from { transform: scaleY(1); } }
+.intro .in-stage { animation: stagein 1.4s cubic-bezier(.2, .8, .2, 1) backwards .1s; }
+@keyframes stagein { from { transform: scale(1.04); } }
+.intro .in-title .w { animation-duration: 1s; animation-delay: calc(.55s + var(--w, 0) * 90ms); }
+.intro .in-side { animation-delay: .3s; }
+.intro .in-side > :nth-child(1) { animation-delay: 0.41s; }
+.intro .in-side > :nth-child(2) { animation-delay: 0.48s; }
+.intro .in-side > :nth-child(3) { animation-delay: 0.55s; }
+.intro .in-side > :nth-child(4) { animation-delay: 0.62s; }
+.intro .in-side > :nth-child(5) { animation-delay: 0.69s; }
+.intro .in-side > :nth-child(6) { animation-delay: 0.76s; }
+.intro .in-card { animation-delay: calc(.7s + var(--i, 0) * 90ms); }
+.intro .in-go { animation-delay: 1.05s; }
+
+/* still: Motion Off and reduced motion */
+body[data-motion="off"] .hero2 .hs-img, body[data-motion="off"] .in-bar { animation: none !important; }
+body[data-motion="off"] .rail-pill.glide, body[data-motion="off"] .view-in { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .hero2 .hs-img, .in-bar { animation: none !important; }
+  .rail-pill.glide, .view-in { transition: none; }
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+}

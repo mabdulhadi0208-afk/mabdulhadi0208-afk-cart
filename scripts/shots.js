@@ -59,6 +59,9 @@ app.whenReady().then(async () => {
     await js(`window.__drop && document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); document.getElementById('q').value = ''; 1`); await wait(300);
     await shot('store', [`window.__drop.openNativeStore('allbirds.com')`], 2500);
     await shot('product', [`window.__drop.go('home')`, `window.__drop.openNativeStore('allbirds.com')`, `setTimeout(() => document.querySelector('#sgrid .pc-open') && document.querySelector('#sgrid .pc-open').click(), 1200)`], 3000);
+    // 1.9: the immersive gallery (the product's pictures full window)
+    await shot('immersive', [`window.__drop.go('home')`, `window.__drop.openNativeStore('allbirds.com')`, `setTimeout(() => document.querySelector('#sgrid .pc-open') && document.querySelector('#sgrid .pc-open').click(), 1200)`, `setTimeout(() => document.querySelector('[data-imm-open]') && document.querySelector('[data-imm-open]').click(), 3200)`], 4200);
+    await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`); await wait(700);
     await shot('store-other', [`window.__drop.go('home')`, `window.__drop.openNativeStore('amazon.com')`]);
     await shot('stores', [go('stores')]);
     await shot('saved', [go('saved')]);
