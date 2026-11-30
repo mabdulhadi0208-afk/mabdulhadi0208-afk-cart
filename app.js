@@ -1233,11 +1233,10 @@
   // WHATS_NEW holds ONLY this version's changes. Rewrite it with every release.
   // version is the major.minor the screen belongs to; release is the exact version. It shows once per release, so a
   // patch shows its own changes to people who already saw the minor's.
-  const WHATS_NEW = { version: '1.9', release: '1.9.0', lead: 'Step inside.', sub: 'Drop now moves like a place you walk through, not a page you click.', fine: 'Version 1.9.0. Every feature you had is still here.', items: [
-    ['var(--accent)', I.expand, 'Pictures that fill the window', 'Open any product picture and it fills the whole window. Use the arrow keys or swipe, and press Esc to go back.'],
-    ['var(--accent)', I.spark, 'Nothing jumps any more', 'A product photo grows into its page and glides back into its card. A store tile opens into the store, and the highlight in the side bar slides to where you are.'],
-    ['var(--accent)', I.truck, 'Parcels on a journey', 'Each order draws its route the first time you see it, and the parcel rides along it to where it is now.'],
-    ['var(--accent)', I.heart, 'Saving you can feel', 'The heart fills with a little spring and the piece flies into Saved. Buy settles into a calm check before checkout, with a soft chime.'],
+  const WHATS_NEW = { version: '1.9', release: '1.9.1', lead: 'More stores.', sub: 'The directory now has 16,026 real stores.', fine: 'Version 1.9.1. Every feature you had is still here.', items: [
+    ['var(--accent)', I.stores, '16,026 stores', '4,507 more real stores joined the directory, from every continent. Find them in Stores and in search.'],
+    ['var(--accent)', I.bag, '3,585 open right here', 'More stores now get their own page inside Drop, with real products and prices you can buy in one step.'],
+    ['var(--accent)', I.spark, 'Every one checked', 'Each new store was checked live: it is open, really sells things online, and is not adult, gambling, drugs, weapons or tobacco.'],
   ] };
   function intro(kind = 'welcome') {
     const el = $('#intro');
