@@ -108,6 +108,19 @@
   document.addEventListener('pointerover', flowAt, { passive: true });
   if (window.UISounds) UISounds.init({ hover: FLOW, press: FLOW + ', .tg, .pc-open, .pc-store, .stc, .stile, .arr, .lnk, .cat, .sw, .theme, .t-x, .in-card', enabled: () => S.sounds !== false, volume: () => S.soundVol });
   document.addEventListener('pointerout', flowAt, { passive: true });
+  // 1.10.5 (the owner: "on hover it bugs out, it gets bigger then smaller and the fluid turns on and off"): a card lifts
+  // 4px on hover, so with the pointer near its bottom edge the lift moved it away from the pointer, the hover ended, it
+  // dropped back under the pointer and lifted again, over and over. Cards now hold a .hov class instead of :hover, kept
+  // until the pointer is clearly outside the card (8px of slack, more than any lift), or is on another card.
+  { const LIFT = '.pc, .stile, .stc, .feat, .qs, .pcard, .srb, .arr, .mini, .ocard';
+    let hov = null;
+    const near = (el, x, y) => { const r = el.getBoundingClientRect(); return x >= r.left - 8 && x <= r.right + 8 && y >= r.top - 8 && y <= r.bottom + 8; };
+    const set = (el) => { if (hov === el) return; if (hov) hov.classList.remove('hov'); hov = el; if (el) el.classList.add('hov'); };
+    document.addEventListener('pointerover', (e) => { if (e.pointerType === 'touch') return; const t = e.target && e.target.closest ? e.target.closest(LIFT) : null; if (t) set(t); else if (hov && (!hov.isConnected || !near(hov, e.clientX, e.clientY))) set(null); }, { passive: true });
+    document.addEventListener('pointermove', (e) => { if (hov && !hov.contains(e.target) && (!hov.isConnected || !near(hov, e.clientX, e.clientY))) set(null); }, { passive: true });
+    document.documentElement.addEventListener('pointerleave', () => set(null), { passive: true });
+    window.addEventListener('blur', () => set(null));
+  }
   // 1.8: the rail's labels show beside it as a tooltip (one element, moved with transform)
   { const rail = $('#rail'), tip = $('#rail-tip');
     if (rail && tip) {
@@ -630,12 +643,12 @@
         ${pics.length ? `<div class="st-col n${pics.length}">${pics.map(p => `<button data-pp="${esc(p.key)}" title="${esc(p.title)}"><img src="${esc(SH.img(p.image, 600))}" alt="" decoding="async" data-drop-img></button>`).join('')}</div>` : ''}
         ${!T.native ? `<div class="st-note"><div class="eye">Shop on their site</div><h2>${esc(s.name)} does not share its products</h2><p>Drop can show products right here only for stores that publish them. Open ${esc(s.name)} to shop there${WEB() ? '' : '; Drop still reads prices and orders on its pages'}.</p><button class="btn btn-solid big" data-visit="${esc(s.domain)}">${I.ext}Open ${esc(s.name)}</button></div>` : ''}
       </section>
-      <div class="st-bar"><form class="st-search" id="st-search"><label class="filt-w">${I.search}<input id="st-q" class="filt" placeholder="Search ${esc(s.name)}" value="${esc(T.q)}" autocomplete="off" spellcheck="false"></label>${T.results ? '<button type="button" class="btn btn-ghost" data-st-clear>Clear</button>' : ''}</form><span class="sp"></span><span class="st-count">${T.results ? plural(T.results.length, 'result') : T.items.length ? plural(T.items.length, 'piece') + (T.more ? ' so far' : '') : T.loading ? 'Loading the collection' : T.native ? '' : 'Search opens the store'}</span></div>
+      <div class="st-bar"><form class="st-search" id="st-search"><label class="filt-w">${I.search}<input id="st-q" class="filt" placeholder="Search ${esc(s.name)}" value="${esc(T.q)}" autocomplete="off" spellcheck="false"></label>${T.results ? '<button type="button" class="btn btn-ghost" data-st-clear>Clear</button>' : ''}</form><span class="sp"></span><span class="st-count">${T.results ? plural(T.results.length, 'result') + (T.searching ? ' so far' : '') : T.items.length ? plural(T.items.length, 'piece') + (T.more ? ' so far' : '') : T.loading ? 'Loading the collection' : T.native ? '' : 'Search opens the store'}</span></div>
       ${kinds.length > 1 && !T.results ? `<div class="chips st-kinds" id="st-kinds">${stKindsHTML(T, kinds)}</div>` : ''}
       ${!T.native ? `<div id="st-sim">${simHTML(T)}</div>` : ''}
-      ${T.results && !T.results.length ? emptyHTML({ glyph: I.search, title: 'Nothing by that name', text: `${esc(s.name)} has nothing matching "${esc(T.q)}". Try another word.` }) : ''}
+      ${T.results && !T.results.length && !T.searching ? emptyHTML({ glyph: I.search, title: 'Nothing by that name', text: `${esc(s.name)} has nothing matching "${esc(T.q)}". Try another word.` }) : ''}
       ${T.failed && !list.length ? emptyHTML({ glyph: I.offline, title: 'This store did not answer', text: 'It may be closed for now or busy. You can still visit its site.', acts: `<button class="btn btn-solid" data-visit="${esc(s.domain)}">${I.ext}Visit site</button>` }) : ''}
-      <div class="pgrid2" id="sgrid">${list.map(pcHTML).join('')}${!list.length && T.loading ? skelHTML(12) : ''}</div>
+      <div class="pgrid2" id="sgrid">${list.map(pcHTML).join('')}${!list.length && (T.loading || T.searching) ? skelHTML(12) : ''}</div>
       <div class="more-w" id="st-more">${!T.results && T.more && T.items.length ? '<button class="btn" data-st-more>Show more</button>' : ''}</div>`, 'store|' + T.domain);
   }
   function stKinds(T) { const c = new Map(); for (const p of T.items) if (p.type) c.set(p.type, (c.get(p.type) || 0) + 1); return [...c.entries()].sort((a, b) => b[1] - a[1]).slice(0, 14); }
@@ -1298,10 +1311,10 @@
   // WHATS_NEW holds ONLY this version's changes. Rewrite it with every release.
   // version is the major.minor the screen belongs to; release is the exact version. It shows once per release, so a
   // patch shows its own changes to people who already saw the minor's.
-  const WHATS_NEW = { version: '1.10', release: '1.10.4', lead: 'Search finds the whole store.', sub: 'A brand now turns up everything a big store has of it.', fine: 'Version 1.10.4. Every feature you had is still here.', items: [
-    ['var(--accent)', I.stores, 'Every collection searched', 'Search adidas and Drop looks through every adidas collection a store keeps, like football boots and running shoes, not just its newest products.'],
-    ['var(--accent)', I.bag, 'Models too', 'adidas predator or nike tiempo finds the exact model, even in stores with thousands of products.'],
-    ['var(--accent)', I.spark, 'Same on the web', 'drop.getlumen.info searches the same way, so the website finds what the app finds.'],
+  const WHATS_NEW = { version: '1.10', release: '1.10.5', lead: 'Search a store, get all of it.', sub: 'A store\'s own search now looks through everything it sells.', fine: 'Version 1.10.5. Every feature you had is still here.', items: [
+    ['var(--accent)', I.stores, 'The whole store', 'Search inside a store, like adidas in Pro:Direct, and Drop looks through everything it sells. No more pressing Show more first.'],
+    ['var(--accent)', I.search, 'Typos are fine', 'addidas still finds adidas, and what is already on the page shows the moment you press Return.'],
+    ['var(--accent)', I.spark, 'Steady hover', 'Cards lift once and stay up while you point at them, instead of bouncing and flickering at their bottom edge.'],
   ] };
   function intro(kind = 'welcome') {
     const el = $('#intro');
@@ -1394,7 +1407,7 @@
     if ('feedRetry' in d) { S.feed.done = false; S.feed.err = false; S.feed.cursor = S.feed.items.length ? S.feed.cursor : 0; if (!S.feed.items.length) { const g = $('#feed'); if (g) g.innerHTML = skelHTML(12); } loadFeed(); return; }
     if ('stMore' in d) { loadStore(); return; }
     if ('stKind' in d) { if (S.st) { S.st.kind = d.stKind; renderStore(); stStream(); } return; }
-    if ('stClear' in d) { if (S.st) { S.st.results = null; S.st.q = ''; renderStore(); } return; }
+    if ('stClear' in d) { if (S.st) { S.st.results = null; S.st.q = ''; S.st.searching = false; renderStore(); } return; }
     if (d.visit) { openStore(d.visit); return; }
     if (d.ov != null) { const T = S.pp; if (!T) return; T.sel[+d.ov] = d.val; paintInfo(); const v = curVariant(); if (v && v.image) { const i = [...new Set([v.image, ...(T.p.images || [])])].indexOf(v.image); if (i >= 0) galTo(0); } return; }
     if (d.qty) { const T = S.pp; if (!T) return; T.qty = Math.max(1, Math.min(20, T.qty + +d.qty)); paintInfo(); return; }
@@ -1502,9 +1515,18 @@
       const T = S.st, q = $('#st-q').value.trim(); if (!T) return;
       if (!T.native) { if (q) { const u = WEB() ? null : (await G.searchUrls(q, [T.domain]).catch(() => null)); openURL(u && u.stores[0] ? u.stores[0].url : 'https://' + T.domain + '/'); } return; }
       if (!q) { T.results = null; T.q = ''; renderStore(); return; }
-      T.q = q; T.results = []; const g = $('#sgrid'); if (g) g.innerHTML = skelHTML(8);
-      const r = await G.shopSearch(q, T.domain).catch(() => []);
-      if (S.st === T && T.q === q) { T.results = r; renderStore(); }
+      // 1.10.5: what is already on the page shows at once (a typo is forgiven), then the store's whole catalogue fills in;
+      // the kind being looked at (Gloves) comes first, and nothing needs "Show more" first
+      const kindFirst = (l) => (T.kind ? [...l.filter(p => p.type === T.kind), ...l.filter(p => p.type !== T.kind)] : l);
+      const here = kindFirst(SR.rank(T.items, q));
+      T.q = q; T.results = here; T.searching = true; renderStore();
+      if (!here.length) { const g = $('#sgrid'); if (g) g.innerHTML = skelHTML(8); }
+      const r = await G.shopSearch(q, T.domain, T.kind || '').catch(() => []);
+      if (S.st === T && T.q === q) {
+        const seen = new Set(), all = [];
+        for (const p of [...here, ...(r || [])]) if (p && !seen.has(p.key)) { seen.add(p.key); all.push(p); }
+        T.searching = false; T.results = kindFirst(all); renderStore();
+      }
       return;
     }
     if (f.id === 'addr-f') {

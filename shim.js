@@ -139,7 +139,7 @@
     shopStore: async (domain, page = 1) => { if (!shopifyStore(domain)) throw new Error('Not a Shopify store'); const items = await shop.products(domain, Math.max(1, page | 0), 30); return { items: items || [], more: !!(items && items.length >= 30), failed: !items }; },
     shopBest: async (domain) => { if (!shopifyStore(domain)) return { items: [], count: 0 }; const [items, m] = await Promise.all([shop.bestSellers(domain, 12), shop.meta(domain).catch(() => ({}))]); return { items: items || [], count: (m && m.count) || 0 }; }, // 1.10.3
     shopProduct: async (domain, handle) => (shopifyStore(domain) ? shop.product(domain, String(handle || '')) : null),
-    shopSearch: async (q, domain) => { q = String(q || '').trim().slice(0, 80); if (!q) return []; if (domain) return shopifyStore(domain) ? shop.storeSearch(domain, q) : []; return shop.search(q, SH.searchOrder(ST.STORES, favs(), 8), 4); },
+    shopSearch: async (q, domain, within) => { q = String(q || '').trim().slice(0, 80); if (!q) return []; if (domain) { const SR = window.DropSearch; return shopifyStore(domain) ? shop.storeSearch(domain, q, 10, { deep: true, within: String(within || '').slice(0, 60), brands: SR.brandsIn(q, ST.STORES).brands.map(b => b.name), match: (items, x) => SR.rank(items, x) }) : []; } return shop.search(q, SH.searchOrder(ST.STORES, favs(), 8), 4); },
     // 1.7.1: search many stores at once, the same way as the app (src/search.js); each store's answer is emitted as it
     // arrives. 1.9.2: the same plan as the app (brand words, stores chosen by relevance, waves, an early stop). A browser
     // cannot use a store's own search (search/suggest.json sends no CORS headers), so each store's newest 250 products
