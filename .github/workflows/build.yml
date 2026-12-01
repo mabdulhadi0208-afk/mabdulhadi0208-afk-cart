@@ -1,4 +1,6 @@
 name: Build & Release
+# mac and win build and run their own release gates at the same time; the release job publishes once mac has passed
+# (and adds the .exe when win has passed too). Block-style YAML for every new mapping.
 on:
   push:
     branches: [main]
@@ -8,11 +10,22 @@ permissions:
   contents: write
 jobs:
   mac:
-    runs-on: macos-latest
+    # GitHub's Apple Silicon runners are often short: with the repository variable USE_SELF_HOSTED=true the job runs on
+    # the owner's own Mac (labels self-hosted, macOS, ARM64, lumen-builder); otherwise on GitHub's macos-latest.
+    runs-on: ${{ vars.USE_SELF_HOSTED == 'true' && fromJSON('["self-hosted","macOS","ARM64","lumen-builder"]') || 'macos-latest' }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 20, cache: npm }
+        with:
+          node-version: 20
+          cache: npm
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/Library/Caches/electron
+            ~/Library/Caches/electron-builder
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
       - run: npm ci --no-audit --no-fund
       - name: Unit tests
         run: node scripts/unit-test.js
@@ -72,36 +85,30 @@ jobs:
           cat $L/update.log
           kill $P2 || true
           for f in dist/Drop-mac-arm64.dmg dist/Drop-mac-arm64.zip; do s=$(stat -f%z "$f"); [ "$s" -gt 50000000 ] && echo "✓ $f $s bytes" || { echo "✗ $f too small"; exit 1; }; done
-      - id: v
-        run: echo "version=$(node -p "require('./package.json').version")" >> $GITHUB_OUTPUT
-      - name: Release notes (the bullet list in the release commit's message)
-        run: |
-          {
-            echo "Drop ${{ steps.v.outputs.version }}: every store, every parcel."
-            echo
-            git log -1 --format=%B | grep -E '^[[:space:]]*[-*] ' || true
-            echo
-            echo "Mac: download **Drop-mac-arm64.dmg**, drag Drop to Applications, then right-click it → Open the first time."
-            echo "Windows: run **Drop-win-x64.exe** (if SmartScreen shows up: More info → Run anyway)."
-          } > release-notes.md
-          cat release-notes.md
-      - uses: softprops/action-gh-release@v2
-        if: github.ref == 'refs/heads/main'
+      - uses: actions/upload-artifact@v4
         with:
-          tag_name: v${{ steps.v.outputs.version }}
-          name: Drop ${{ steps.v.outputs.version }}
-          files: |
-            dist/*.dmg
-            dist/*.zip
-          body_path: release-notes.md
+          name: mac
+          path: |
+            dist/Drop-mac-arm64.dmg
+            dist/Drop-mac-arm64.zip
+          if-no-files-found: error
+          retention-days: 7
 
   win:
     runs-on: windows-latest
-    needs: mac
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 20, cache: npm }
+        with:
+          node-version: 20
+          cache: npm
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/AppData/Local/electron/Cache
+            ~/AppData/Local/electron-builder/Cache
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
       - run: npm ci --no-audit --no-fund
       - name: Unit tests
         run: node scripts/unit-test.js
@@ -139,11 +146,49 @@ jobs:
           if ($p.ExitCode -ne 0 -or !(Select-String -Path $log -Pattern 'SELFTEST PASS' -Quiet)) { throw "self test failed (exit $($p.ExitCode))" }
           if (Select-String -Path $log -Pattern 'UNCAUGHT|UNHANDLED|renderer ERROR' -Quiet) { throw "errors in log" }
           "✓ Windows self test passed"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: win
+          path: dist/*.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    # publishes only after the mac release gate passed; the .exe goes in when the win gate passed too
+    needs: [mac, win]
+    if: always() && needs.mac.result == 'success' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
       - id: v
-        shell: bash
         run: echo "version=$(node -p "require('./package.json').version")" >> $GITHUB_OUTPUT
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Release notes (the bullet list in the release commit's message)
+        run: |
+          ls -la dist
+          {
+            echo "Drop ${{ steps.v.outputs.version }}: every store, every parcel."
+            echo
+            git log -1 --format=%B | grep -E '^[[:space:]]*[-*] ' || true
+            echo
+            echo "Mac: download **Drop-mac-arm64.dmg**, drag Drop to Applications, then right-click it → Open the first time."
+            echo "Windows: run **Drop-win-x64.exe** (if SmartScreen shows up: More info → Run anyway)."
+          } > release-notes.md
+          cat release-notes.md
       - uses: softprops/action-gh-release@v2
-        if: github.ref == 'refs/heads/main'
         with:
           tag_name: v${{ steps.v.outputs.version }}
-          files: dist/*.exe
+          name: Drop ${{ steps.v.outputs.version }}
+          files: |
+            dist/*.dmg
+            dist/*.zip
+            dist/*.exe
+          body_path: release-notes.md
+      - name: The Windows build must have passed too
+        if: needs.win.result != 'success'
+        run: |
+          echo "::error::the win job did not pass (${{ needs.win.result }}): this release has no .exe"
+          exit 1
