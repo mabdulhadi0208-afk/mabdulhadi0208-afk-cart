@@ -176,7 +176,7 @@
   const GENERIC = new Set(['shop', 'store', 'the', 'new', 'sale', 'gift', 'gifts', 'home', 'black', 'white', 'blue', 'red', 'green', 'pink', 'gold', 'silver', 'organic', 'natural', 'kids', 'baby', 'men', 'mens', 'women', 'womens', 'mini', 'pro', 'max', 'one', 'air', 'original', 'classic', 'premium', 'best', 'love', 'life', 'style', 'studio', 'house', 'outlet', 'market', 'mind', 'shoe', 'shoes', 'bag', 'bags', 'lamp', 'tea', 'coffee', 'book', 'books', 'toy', 'toys', 'boots', 'jeans', 'socks', 'hats', 'watches', 'candles', 'running', 'wool', 'runner']);
   // the directory's first block (hand-made, the best known stores) and then the Wikidata block; later ones were found
   // by the scans. How well known a store is counts a little, after everything the query says.
-  const POPULAR = 893, KNOWN = 1687;
+  const POPULAR = 951, KNOWN = 1745; // 1.10.1: 58 famous retailers added before "Kikki.K"
   // the directory by name: normalised names (and the domain's first label) of one to three words -> stores, best known first
   const nameIndex = new WeakMap();
   function namesOf(stores) {
