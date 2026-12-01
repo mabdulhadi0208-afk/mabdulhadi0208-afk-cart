@@ -20,7 +20,7 @@ jobs:
     # the owner's own Mac (labels self-hosted, macOS, ARM64, lumen-builder); otherwise on GitHub's macos-latest.
     # (Intel runners queue less, but the release gate runs the arm64 app, so it needs Apple Silicon.)
     runs-on: ${{ vars.USE_SELF_HOSTED == 'true' && fromJSON('["self-hosted","macOS","ARM64","lumen-builder"]') || 'macos-latest' }}
-    timeout-minutes: 100   # Apple's notary answers in minutes, sometimes much longer: two submissions (the app, then the DMG)
+    timeout-minutes: 330   # Apple's notary answers in minutes, sometimes much longer: two submissions (the app, then the DMG)
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -50,7 +50,7 @@ jobs:
         # Developer ID: electron-builder signs inside-out with the hardened runtime, a secure timestamp and
         # build/entitlements.mac.plist, then @electron/notarize sends the app to Apple (notarytool submit --wait) and
         # staples the ticket, all before the zip is made. A failed or skipped notarization fails the job (macsig.sh).
-        timeout-minutes: 40
+        timeout-minutes: 150
         env:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
@@ -156,7 +156,7 @@ jobs:
       - name: Sign, notarize and staple the DMG (Developer ID builds; Apple's notary can take minutes)
         # its own time limit, outside limit.sh's 300 s (that one is only for hdiutil); a rejected DMG fails the job
         if: env.MAC_SIGNED == '1'
-        timeout-minutes: 30
+        timeout-minutes: 150
         env:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
