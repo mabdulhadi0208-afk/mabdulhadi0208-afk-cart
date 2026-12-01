@@ -508,7 +508,7 @@
   // 1.4: the last feed is kept (localStorage, per category) and painted at once on the next launch, so Discover is never
   // an empty skeleton when anything was seen before; a fresh first page is fetched behind it and swapped in while the
   // person is still at the top. Off in the self test, and namespaced by the fake-store base, so tests never see it.
-  const feedKey = (cat, ns) => 'drop-feed2:' + (ns || '') + ':' + (cat || '');
+  const feedKey = (cat, ns) => 'drop-feed3:' + (ns || '') + ':' + (cat || '');
   function fromCache() {
     const F = S.feed; if (S.info.selftest) return false;
     const c = store.get(feedKey(F.cat, S.info.ns), null);
