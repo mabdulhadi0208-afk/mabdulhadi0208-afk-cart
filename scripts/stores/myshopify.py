@@ -117,7 +117,9 @@ def collect(out):
         for i, b in enumerate(blocks):
             key = b[1] + ':' + b[2]
             if key in got: continue
-            data = get(f'{CC}/cc-index/collections/{c}/indexes/{b[1]}', headers={'Range': f'bytes={b[2]}-{int(b[2]) + int(b[3]) - 1}'}, timeout=90)
+            try: data = get(f'{CC}/cc-index/collections/{c}/indexes/{b[1]}', headers={'Range': f'bytes={b[2]}-{int(b[2]) + int(b[3]) - 1}'}, timeout=90)
+            except Exception as e:  # Common Crawl is busy: leave this block for the next run
+                print(f'  block {i + 1}/{len(blocks)} skipped for now: {e}', flush=True); time.sleep(30); continue
             text = zlib.decompress(data, 16 + zlib.MAX_WBITS).decode('utf-8', 'replace')
             new = 0
             for l in text.split('\n'):
@@ -135,7 +137,7 @@ def collect(out):
             done[c] = sorted(got); json.dump(done, open(done_f, 'w'))
             print(f'  block {i + 1}/{len(blocks)}: {new} new handles, {len(seen)} in all', flush=True)
             time.sleep(0.5)
-        done[c] = 'all'; json.dump(done, open(done_f, 'w'))
+        if len(got) == len(blocks): done[c] = 'all'; json.dump(done, open(done_f, 'w'))
     print('handles', len(seen), flush=True)
 
 
