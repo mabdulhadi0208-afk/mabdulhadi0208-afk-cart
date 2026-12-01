@@ -71,6 +71,7 @@ app.whenReady().then(async () => {
     await shot('search', [`window.__drop.S.srch = null; window.__drop.S.searchQ = 'lamp'; window.__drop.S.view = 'search'; window.__drop.render()`], 2500);
     // 1.9.2: a brand search (exact model number first, close matches after) and the panel suggesting real product titles
     await shot('search-brand', [`window.__drop.S.srch = null; window.__drop.S.searchQ = 'nike mind 001'; window.__drop.S.view = 'search'; window.__drop.render()`], 3500);
+    await shot('search-store', [`window.__drop.S.srch = null; window.__drop.S.searchQ = 'prodirect'; window.__drop.S.view = 'search'; window.__drop.render()`], 3500); // 1.10.3: a store's name: the store, stores like it, its best sellers
     await shot('search-titles', [`document.getElementById('q-trig').click()`, `(() => { const q = document.getElementById('q'); q.value = 'nike'; q.dispatchEvent(new Event('input')); })()`], 600);
     await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); document.getElementById('q').value = ''; 1`); await wait(300);
     await shot('settings', [go('settings')]);

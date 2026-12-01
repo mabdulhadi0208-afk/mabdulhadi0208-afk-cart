@@ -615,7 +615,10 @@
     const s = storeOf(T.domain) || { name: T.domain, domain: T.domain, cat: '', countries: [] };
     const fav = S.favs.includes(s.domain);
     const where = s.countries.includes('WW') ? 'Ships worldwide' : s.countries.slice(0, 3).map(c => S.countries[c] || c).join(', ');
-    const list = T.results || T.items;
+    // 1.10.3: everything the store has: pages of products.json load by themselves as you scroll (stStream), and the kinds
+    // of product it sells (product_type) filter the grid
+    const all = T.results || T.items, kinds = stKinds(T);
+    const list = T.kind && !T.results ? all.filter(p => (p.type || '') === T.kind) : all;
     const pics = T.items.filter(p => p.image).slice(0, 3);
     // 1.6: a banner like a fashion house's landing page: the logo large, the name in the display face, and three of its
     // products as a collage; then a toolbar (search the store, how many pieces) above the grid
@@ -628,11 +631,21 @@
         ${!T.native ? `<div class="st-note"><div class="eye">Shop on their site</div><h2>${esc(s.name)} does not share its products</h2><p>Drop can show products right here only for stores that publish them. Open ${esc(s.name)} to shop there${WEB() ? '' : '; Drop still reads prices and orders on its pages'}.</p><button class="btn btn-solid big" data-visit="${esc(s.domain)}">${I.ext}Open ${esc(s.name)}</button></div>` : ''}
       </section>
       <div class="st-bar"><form class="st-search" id="st-search"><label class="filt-w">${I.search}<input id="st-q" class="filt" placeholder="Search ${esc(s.name)}" value="${esc(T.q)}" autocomplete="off" spellcheck="false"></label>${T.results ? '<button type="button" class="btn btn-ghost" data-st-clear>Clear</button>' : ''}</form><span class="sp"></span><span class="st-count">${T.results ? plural(T.results.length, 'result') : T.items.length ? plural(T.items.length, 'piece') + (T.more ? ' so far' : '') : T.loading ? 'Loading the collection' : T.native ? '' : 'Search opens the store'}</span></div>
+      ${kinds.length > 1 && !T.results ? `<div class="chips st-kinds" id="st-kinds">${stKindsHTML(T, kinds)}</div>` : ''}
       ${!T.native ? `<div id="st-sim">${simHTML(T)}</div>` : ''}
       ${T.results && !T.results.length ? emptyHTML({ glyph: I.search, title: 'Nothing by that name', text: `${esc(s.name)} has nothing matching "${esc(T.q)}". Try another word.` }) : ''}
       ${T.failed && !list.length ? emptyHTML({ glyph: I.offline, title: 'This store did not answer', text: 'It may be closed for now or busy. You can still visit its site.', acts: `<button class="btn btn-solid" data-visit="${esc(s.domain)}">${I.ext}Visit site</button>` }) : ''}
       <div class="pgrid2" id="sgrid">${list.map(pcHTML).join('')}${!list.length && T.loading ? skelHTML(12) : ''}</div>
       <div class="more-w" id="st-more">${!T.results && T.more && T.items.length ? '<button class="btn" data-st-more>Show more</button>' : ''}</div>`, 'store|' + T.domain);
+  }
+  function stKinds(T) { const c = new Map(); for (const p of T.items) if (p.type) c.set(p.type, (c.get(p.type) || 0) + 1); return [...c.entries()].sort((a, b) => b[1] - a[1]).slice(0, 14); }
+  const stKindsHTML = (T, kinds) => `<button class="chip${T.kind ? '' : ' on'}" data-st-kind="">Everything<em>${T.items.length}${T.more ? '+' : ''}</em></button>` + kinds.map(([k, n]) => `<button class="chip${T.kind === k ? ' on' : ''}" data-st-kind="${esc(k)}">${esc(k)}<em>${n}</em></button>`).join('');
+  let stIO = null;
+  function stStream() {
+    if (stIO) { stIO.disconnect(); stIO = null; }
+    const m = $('#st-more'), T = S.st; if (!m || !T || !T.more || T.results || !('IntersectionObserver' in window)) return;
+    stIO = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting) && S.st === T && !T.loading && T.more) loadStore(); }, { root: view, rootMargin: '1200px 0px' });
+    stIO.observe(m);
   }
   async function loadStore() {
     const T = S.st; if (!T || T.loading || !T.more) return;
@@ -645,7 +658,8 @@
       T.items.push(...add);
       T.loading = false;
       const g = $('#sgrid');
-      if (T.page === 1 || !g) renderStore(); else { g.insertAdjacentHTML('beforeend', add.map(pcHTML).join('')); hydrate(g); const m = $('#st-more'); if (m) m.innerHTML = T.more ? '<button class="btn" data-st-more>Show more</button>' : ''; }
+      if (T.page === 1 || !g || T.kind) renderStore(); else { g.insertAdjacentHTML('beforeend', add.map(pcHTML).join('')); hydrate(g); const m = $('#st-more'); if (m) m.innerHTML = T.more ? '<button class="btn" data-st-more>Show more</button>' : ''; const c = $('.st-count'); if (c) c.textContent = plural(T.items.length, 'piece') + (T.more ? ' so far' : ''); const k = $('#st-kinds'); if (k) k.innerHTML = stKindsHTML(T, stKinds(T)); }
+      stStream();
     } catch (e) { T.loading = false; T.failed = true; if (S.view === 'store') renderStore(); }
   }
 
@@ -968,10 +982,16 @@
   // relevant stores and asks them in waves (src/search.js), the live line says how many are being asked, products with
   // every word come first and close matches after, and suggestions come only from real product titles that came back.
   const SR = window.DropSearch;
+  // 1.10.3 (the owner: "when you search stores like this, add the store and more stuff like prodirect"): every store in
+  // the directory is found by its name (src/search.js storeIndex/matchStores); the index is made on first use and topped
+  // up as the rest of the directory arrives, the person's country first among one brand's regional stores
+  let storeIx = null;
+  const myCountry = () => (String((S.info && S.info.locale) || navigator.language || '').split(/[-_]/)[1] || '').toUpperCase();
+  const storeHits = (q) => { if (!SR.storeIndex) return []; if (!storeIx) storeIx = SR.storeIndex(); return SR.matchStores(storeIx.add(S.stores), q, { country: myCountry(), n: 4 }).filter(m => m.score >= 40); };
   let srSeq = 0, srPaintT = 0;
   const srValue = (p) => { if (!(p.price > 0)) return null; const w = wantCur(), c = p.currency || 'USD'; if (!w || w === c || !S.rates) return p.price; const v = CU.convert(p.price, c, w, S.rates); return v == null ? p.price : v; };
   function startSearch(q) {
-    const R = S.srch = { q, id: 's' + (++srSeq), raw: [], ranked: [], rankedN: -1, answered: 0, asking: 0, total: 0, done: false, f: {}, sort: 'rel', shown: 48, stores: new Set() };
+    const R = S.srch = { q, id: 's' + (++srSeq), raw: [], ranked: [], rankedN: -1, answered: 0, asking: 0, total: 0, done: false, f: {}, sort: 'rel', shown: 48, stores: new Set(), hits: storeHits(q), best: null };
     G.shopSearchAll(q, R.id).then(r => { if (S.srch !== R) return; R.total = r && r.total || 0; if (!R.total) R.done = true; paintSearch(); }).catch(() => { R.done = true; paintSearch(); });
     return R;
   }
@@ -1008,6 +1028,7 @@
   function srCount(R) {
     const all = srRanked(R), list = srList(R), st = new Set(all.map(p => p.domain)).size;
     const asking = R.asking ? `asking ${plural(R.asking, 'store')}` : 'asking stores';
+    if (R.done && !all.length && R.hits.length) return `${R.hits[0].store.name}${R.hits.length > 1 ? ` and ${plural(R.hits.length - 1, 'other store')}` : ''} · no products by that name in the ${plural(R.answered, 'store')} asked`;
     if (!R.done && !all.length) return `Searching: ${asking}${R.answered ? `, ${R.answered} of up to ${R.total} answered` : ''}`;
     const shown = list.length !== all.length ? `${list.length} of ` : '';
     return `${shown}${plural(all.length, 'piece')} from ${plural(st, 'store')}${R.done ? ` · ${plural(R.answered, 'store')} asked` : ` · ${asking}, ${R.answered} of up to ${R.total} answered`}`;
@@ -1018,6 +1039,10 @@
       if (all.length) return emptyHTML({ glyph: I.search, title: 'Nothing matches these filters', text: `${plural(all.length, 'piece')} came back for "${esc(R.q)}", but none with these filters.`, acts: '<button class="btn btn-solid" data-sf="clear">Clear filters</button>' });
       // 1.9.2: suggestions only from real product titles the stores sent back, never old searches or guesses
       const sug = SR.suggest(R.q, R.raw, { n: 5 });
+      // 1.10.3: a store's name never ends in an empty page: the store is above; with no store either, the closest names
+      if (R.hits.length) { const h = R.hits[0].store; return emptyHTML({ glyph: I.stores, title: `No product called "${esc(R.q)}"`, text: `${esc(h.name)} is the store above. Open it to see everything it has.`, acts: `<button class="btn btn-solid" data-store="${esc(h.domain)}">${I.stores}Open ${esc(h.name)}</button>` }); }
+      const near = SR.closestStores && storeIx ? SR.closestStores(storeIx.add(S.stores), R.q, 5) : [];
+      if (near.length && !sug.length) return emptyHTML({ glyph: I.search, title: `No pieces or stores for "${esc(R.q)}"`, text: 'Did you mean one of these stores?', acts: near.map(x => `<button class="chip" data-store="${esc(x.domain)}">${I.stores}${esc(x.name)}</button>`).join('') });
       return emptyHTML({ glyph: I.search, title: `No pieces for "${esc(R.q)}" yet`, text: `None of the ${R.answered || ''} stores Drop asked has it. Try fewer or other words${sug.length ? ', or one of these products' : ''}.`, acts: sug.map(x => `<button class="chip" data-sq="${esc(x)}">${I.search}${esc(x)}</button>`).join('') });
     }
     // products with every word first; in relevance order the close matches (most of the words) follow under a line
@@ -1040,6 +1065,39 @@
     let k = 0; const quiet = still();
     for (const b of $$('.srx-grid .pc-open[data-pp]', g)) { const key = b.dataset.pp; if (R.seen.has(key)) continue; R.seen.add(key); if (!quiet && k < 16) { const c = b.closest('.pc'); c.classList.add('arrive'); c.style.setProperty('--i', k++); } }
   }
+  // 1.10.3: a query that names a store (the owner: "add the prodirect image banner when you search prodirect, and when
+  // you click the banner it will take you to its store, not its site, its store in Drop"): a wide banner for the store
+  // (its logo, name, kind, country, how many pieces, and a collage of its best sellers' pictures), the whole of it
+  // opening Drop's own store page; then its best sellers, then stores like it ("more stuff like Pro:Direct"), then the
+  // products. Pictures come from the store's own product data, which answers any site, so the web has them too.
+  function srBannerHTML(R) {
+    const top = R.hits[0].store, pics = (R.best || []).filter(p => p.image).slice(0, 3);
+    const where = (top.countries || []).includes('WW') ? 'Ships worldwide' : (top.countries || []).slice(0, 2).map(c => S.countries[c] || c).join(', ');
+    const n = R.bestCount ? `${R.bestCount.toLocaleString()} pieces` : top.shopify ? 'Shop it right here in Drop' : 'Open its page in Drop';
+    return `<button class="srb" data-store="${esc(top.domain)}" aria-label="Open ${esc(top.name)} in Drop">
+      <span class="srb-tx">${logoHTML(top.domain, top.name, 'xl')}<span class="eye">${esc(catName(top.cat))}${where ? '<span class="dot"></span>' + esc(where) : ''}</span><b class="srb-name">${esc(top.name)}</b><span class="srb-n">${esc(n)}</span><span class="btn btn-solid fl srb-go">${top.shopify ? 'Shop the store' : 'Open the store'}${I.fwd}</span></span>
+      <span class="srb-col n${pics.length || 0}">${pics.length ? pics.map(p => `<i><img src="${esc(SH.img(p.image, 700))}" alt="" decoding="async" data-drop-img></i>`).join('') : `<i class="srb-mono">${logoHTML(top.domain, top.name, 'xxl')}</i>`}</span></button>`;
+  }
+  function srStoresHTML(R) {
+    if (!R.hits.length) return '';
+    const top = R.hits[0].store, seen = new Set([top.domain]), list = [];
+    for (const x of [...R.hits.slice(1).map(h => h.store), ...SR.similarStores(S.stores, top, { n: 8 })]) if (!seen.has(x.domain)) { seen.add(x.domain); list.push(x); }
+    const tile = (x, i) => `<button class="stc" data-store="${esc(x.domain)}" title="${esc(x.name)}">${logoHTML(x.domain, x.name, 'xl')}<b>${esc(x.name)}</b><span>${i < R.hits.length - 1 ? (x.shopify ? 'Shop in Drop' : 'In Drop') : esc(catName(x.cat))}</span></button>`;
+    const best = top.shopify ? `<section class="shelf-sec sr-best"><div class="sec-h"><span class="eye">${esc(top.name)}</span><h2>Best sellers</h2><span class="sp"></span><button class="lnk" data-store="${esc(top.domain)}">Everything it has</button></div><div class="shelf" id="sr-best">${R.best ? R.best.map(pcHTML).join('') : skelHTML(6)}</div></section>` : '';
+    const like = list.length ? `<section class="shelf-sec sr-stores"><div class="sec-h"><span class="eye">Stores</span><h2>More like ${esc(top.name)}</h2></div><div class="stc-row">${list.map(tile).join('')}</div></section>` : '';
+    return `<div id="sr-banner">${srBannerHTML(R)}</div>${best}${like}`;
+  }
+  async function loadBest(R) {
+    const top = R.hits[0] && R.hits[0].store; if (!top || !top.shopify || R.best || R.bestAsked) return;
+    R.bestAsked = true;
+    const r = await (G.shopBest ? G.shopBest(top.domain) : G.shopStore(top.domain, 1)).catch(() => null);
+    R.best = ((r && r.items) || []).filter(p => p.title).slice(0, 12); R.bestCount = (r && r.count) || 0;
+    for (const p of R.best) S.pmap.set(p.key, p);
+    if (S.srch !== R || S.view !== 'search') return;
+    const el = $('#sr-best');
+    if (el) { el.innerHTML = R.best.length ? R.best.map(pcHTML).join('') : `<p class="sim-none">${esc(top.name)} did not answer just now. Open it to see everything it has.</p>`; hydrate(el); reveal(el, '.pc'); }
+    const b = $('#sr-banner'); if (b) { b.innerHTML = srBannerHTML(R); hydrate(b); }
+  }
   async function renderSearch() {
     const q = S.searchQ.trim();
     if (!S.searchStores) S.searchStores = defaultSearchStores();
@@ -1052,9 +1110,10 @@
       <p class="srx-count" id="sr-count">${esc(srCount(R))}</p><div class="srx-prog${R.done ? ' done' : ''}"><i id="sr-prog" style="transform:scaleX(${R.done ? 1 : 0.04})"></i></div>
 </header>`;
     const side = (orders.length ? `<section class="srx-row"><div class="eye">Your parcels</div><div class="srx-stores">${orders.map(o => `<button class="sr-st" data-odetail="${esc(o.id)}"><span class="logo-t glyph sm">${I.box}</span><span>${esc(o.name || o.number)}</span>${I.fwd}</button>`).join('')}</div></section>` : '');
-    setView(head + side + `<div class="srx-bar" id="sr-filters"></div><div id="sr-results"></div>`, key);
+    setView(head + side + srStoresHTML(R) + `<div class="srx-bar" id="sr-filters"></div><div id="sr-results"></div>`, key);
     S.lastSearch = null;
     paintSearch();
+    loadBest(R);
   }
 
   // ---------- Saved ----------
@@ -1239,10 +1298,10 @@
   // WHATS_NEW holds ONLY this version's changes. Rewrite it with every release.
   // version is the major.minor the screen belongs to; release is the exact version. It shows once per release, so a
   // patch shows its own changes to people who already saw the minor's.
-  const WHATS_NEW = { version: '1.10', release: '1.10.2', lead: 'Prices you can trust.', sub: 'Prices from stores abroad convert correctly.', fine: 'Version 1.10.2. Every feature you had is still here.', items: [
-    ['var(--accent)', I.globe, 'Prices from stores abroad convert correctly', 'Drop now asks each store which currency its prices are really in, so a pair of slides at 166 euros is no longer shown as 49 cents.'],
-    ['var(--accent)', I.spark, 'A second look at odd prices', 'If a store\'s prices still make no sense once converted, Drop checks again, and shows the store\'s own price rather than a wrong one.'],
-    ['var(--accent)', I.bag, 'Saved items fix themselves', 'Anything you saved from such a store picks up the right currency on its next price check.'],
+  const WHATS_NEW = { version: '1.10', release: '1.10.3', lead: 'Type a store, get the store.', sub: 'Search any store by name and step straight into it.', fine: 'Version 1.10.3. Every feature you had is still here.', items: [
+    ['var(--accent)', I.stores, 'Every store by name', 'Type a store the way you say it, like prodirect or jd, and it comes first, with a big banner. Any of the 32,000 stores in Drop.'],
+    ['var(--accent)', I.bag, 'Its best sellers', 'Under the banner: what sells best there, then stores like it, then the products that match.'],
+    ['var(--accent)', I.spark, 'Everything it has', 'The banner opens the store right here in Drop, and its page now keeps loading as you scroll, with its kinds of product to filter by.'],
   ] };
   function intro(kind = 'welcome') {
     const el = $('#intro');
@@ -1334,6 +1393,7 @@
     if (d.shelf) { const sh = t.closest('.shelf-sec') && $('.shelf', t.closest('.shelf-sec')); if (sh) sh.scrollBy({ left: +d.shelf * sh.clientWidth * 0.8, behavior: still() ? 'auto' : 'smooth' }); return; }
     if ('feedRetry' in d) { S.feed.done = false; S.feed.err = false; S.feed.cursor = S.feed.items.length ? S.feed.cursor : 0; if (!S.feed.items.length) { const g = $('#feed'); if (g) g.innerHTML = skelHTML(12); } loadFeed(); return; }
     if ('stMore' in d) { loadStore(); return; }
+    if ('stKind' in d) { if (S.st) { S.st.kind = d.stKind; renderStore(); stStream(); } return; }
     if ('stClear' in d) { if (S.st) { S.st.results = null; S.st.q = ''; renderStore(); } return; }
     if (d.visit) { openStore(d.visit); return; }
     if (d.ov != null) { const T = S.pp; if (!T) return; T.sel[+d.ov] = d.val; paintInfo(); const v = curVariant(); if (v && v.image) { const i = [...new Set([v.image, ...(T.p.images || [])])].indexOf(v.image); if (i >= 0) galTo(0); } return; }

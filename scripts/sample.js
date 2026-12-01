@@ -67,6 +67,7 @@ function fakeShopify(base, host, pathname, query = null) {
   }
   // a brand's collection (the web search reads these): the products of that brand
   const c = /^\/collections\/([\w-]+)\/products\.json$/.exec(pathname);
+  if (c && c[1] === 'all') return { products: [5, 4, 3, 2, 1, 0].map(product) }; // 1.10.3: the whole catalogue, best sellers first
   if (c) { const l = [0, 1, 2, 3, 4, 5].map(product).filter(p => p.vendor.toLowerCase().replace(/\W+/g, '-') === c[1]); return l.length ? { products: l } : null; }
   const m = /^\/products\/([\w-]+)\.json$/.exec(pathname);
   if (m) { const p = [0, 1, 2, 3, 4, 5].map(product).find(x => x.handle === m[1]); return p ? { product: p } : null; }

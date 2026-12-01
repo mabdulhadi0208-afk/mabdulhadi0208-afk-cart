@@ -261,7 +261,7 @@
         let r; try { r = await fetchJSON(baseOf(domain) + '/meta.json', 6000); } catch { return undefined; }
         const j = r && r.status === 200 && r.json;
         if (!j) return r && r.status ? { currency: '' } : undefined;
-        const m = { currency: /^[A-Z]{3}$/.test(j.currency || '') ? j.currency : '', name: clean(j.name || '', 60), how: 'meta' };
+        const m = { currency: /^[A-Z]{3}$/.test(j.currency || '') ? j.currency : '', name: clean(j.name || '', 60), how: 'meta', count: j.published_products_count > 0 ? j.published_products_count | 0 : 0 };
         if (cart) { const c = await cart; const cc = c && c.status === 200 && c.json && c.json.currency; if (/^[A-Z]{3}$/.test(cc || '')) return { ...m, currency: cc, how: 'cart' }; }
         else { const c = await own; if (c) return { ...m, currency: c, how: 'product' }; }
         // a Markets domain whose product could not be read: its country domain's currency (onsize.sk: EUR)
@@ -303,6 +303,19 @@
       });
       return v || null;
     }
+    // 1.10.3: a store's best sellers (the search page shows them under a store that matches the query): Shopify's own
+    // best-selling order of its whole catalogue (/collections/all/products.json?sort_by=best-selling, which answers any
+    // site), else its newest products
+    async function bestSellers(domain, limit = 12) {
+      const v = await cached(`b3:${domain}:${limit}`, TTL.list, async () => {
+        const [j, ctx] = await Promise.all([get(domain, `/collections/all/products.json?sort_by=best-selling&limit=${limit}`, 9000, true), ctxOf(domain)]);
+        if (!j) return j === null ? null : undefined;
+        const list = parseProducts(j, { ...ctx, descMax: 200 });
+        return list ? (await guard(domain, list, ctx)).map(slim) : null;
+      });
+      if (v && v.length) return v;
+      return products(domain, 1, limit);
+    }
     const handleOf = (b) => String(b || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
     // o.brands: brand names in the query (their collections are searched too); o.match(items, q): how products are
     // matched without the store's own search (default localMatch: every word)
@@ -339,7 +352,7 @@
       const got = await Promise.all(domains.map(d => storeSearch(d, q, per).catch(() => [])));
       return interleave(got.map(g => (g || []).filter(p => p.image).slice(0, per)));
     }
-    return { meta, products, product, collection, storeSearch, feed, search, isDead };
+    return { meta, products, product, collection, bestSellers, storeSearch, feed, search, isDead };
   }
   // list entries keep what a card and a first look need; the product page loads the rest
   const slim = (p) => ({ ...p, images: p.images.slice(0, 6), variants: p.variants.slice(0, 60) });

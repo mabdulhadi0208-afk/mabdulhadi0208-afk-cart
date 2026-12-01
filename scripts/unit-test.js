@@ -535,6 +535,45 @@ async function currencyTests() {
   ok(SH.plausible([{ price: 166 }], { currency: 'HUF', cat: 'shoes' }, () => null), 'currency 1.10.2 guard: without rates nothing is judged');
 }
 
+// 1.10.3: stores by name, over the whole directory (the owner: "when you search stores like this, add the store and more
+// stuff like prodirect"), and the best sellers and every page of a store
+T('stores by name 1.10.3', () => {
+  const SR = require('../src/search'), ST = require('../src/stores');
+  if (!ST.more()) ST.addMore(require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'stores-more.txt'), 'utf8')); // the whole directory, as the app has it once loaded
+  const ix = SR.storeIndex().add(ST.STORES);
+  const top = (q, o) => SR.matchStores(ix, q, o).map(m => m.store);
+  eq(top('prodirect')[0] && top('prodirect')[0].domain, 'prodirectsport.com', 'stores by name: "prodirect" finds Pro:Direct Sport');
+  ok(['pro direct', 'Pro:Direct', 'PRODIRECT SPORT', 'prodirectsport'].every(q => (top(q)[0] || {}).domain === 'prodirectsport.com'), 'stores by name: spaces, punctuation, case and the domain do not matter');
+  eq((top('prodirect boots')[0] || {}).domain, 'prodirectsport.com', 'stores by name: the store\'s name, then a product');
+  ok(top('jd', { country: 'GB' }).slice(0, 3).some(s => /^jdsports\./.test(s.domain)), 'stores by name: a name word ("jd") finds JD Sports');
+  const z = SR.matchStores(ix, 'zalando', { country: 'DE' });
+  ok(z[0] && /zalando/.test(z[0].store.domain) && z[0].alts > 0 && z.filter(m => /zalando/.test(m.store.domain)).length === 1, `stores by name: one brand's regional stores show once (${z[0] && z[0].store.domain}, ${z[0] && z[0].alts} more)`);
+  eq((top('gymshrak')[0] || {}).domain, 'gymshark.com', 'stores by name: one typo in a long name');
+  let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647; const miss = [];
+  for (let i = 0; i < 200; i++) { const s = ST.STORES[Math.floor(rnd() * ST.STORES.length)]; const r = SR.matchStores(ix, s.name, { n: 3 }); if (!r.some(m => m.store.domain === s.domain || SR.domainKey(m.store.domain) === SR.domainKey(s.domain) || SR.compact(m.store.name) === SR.compact(s.name))) miss.push(s.name); }
+  eq(miss.length, 0, `stores by name: 200 random stores of ${ST.STORES.length} are each in the top 3 for their own name ${miss.slice(0, 5).join(', ')}`);
+  for (const q of ['warm', 'up']) SR.matchStores(ix, q);
+  const times = ['p', 'pr', 'pro', 'prod', 'prodi', 'prodir', 'prodire', 'prodirec', 'prodirect', 'nike', 'zalando', 'jd sports'].map(q => { const t = process.hrtime.bigint(); SR.matchStores(ix, q); return Number(process.hrtime.bigint() - t) / 1e6; }).sort((a, b) => a - b);
+  ok(times[Math.floor(times.length / 2)] < 20, `stores by name: a keystroke over ${ST.STORES.length} stores takes ${times[Math.floor(times.length / 2)].toFixed(1)} ms (median, under 20)`);
+  const sim = SR.similarStores(ST.STORES, ST.byDomain('prodirectsport.com'));
+  ok(sim.length >= 5 && sim.every(s => s.cat === 'sport' && s.domain !== 'prodirectsport.com'), `similar stores: the same kind of store (${sim.slice(0, 4).map(s => s.name).join(', ')})`);
+  eq((SR.closestStores(ix, 'prodirekt')[0] || {}).domain, 'prodirectsport.com', 'closest stores: a misspelt name with nothing else gets suggestions');
+});
+async function bestAndPages() {
+  const SH = require('../src/shopify'), { fakeShopify } = require('./sample');
+  const big = Array.from({ length: 70 }, (_, i) => ({ id: i + 1, title: 'Piece ' + (i + 1), handle: 'piece-' + (i + 1), product_type: i % 2 ? 'Boots' : 'Shirts', images: [{ src: 'https://cdn.shopify.com/p.jpg' }], options: [], variants: [{ id: 900 + i, price: '20', available: true }] }));
+  const fetchJSON = async (url) => {
+    const u = new URL(url);
+    if (u.hostname.endsWith('big.com') && u.pathname === '/products.json') { const lim = +u.searchParams.get('limit'), pg = +u.searchParams.get('page') || 1; return { status: 200, json: { products: big.slice((pg - 1) * lim, pg * lim) } }; }
+    const j = fakeShopify('https://cdn.shopify.com/fake', u.hostname, u.pathname, u.searchParams); return j ? { status: 200, json: j } : { status: 404, json: null };
+  };
+  const mem = new Map(); const c = SH.createClient({ fetchJSON, cache: { get: async (k) => mem.get(k) || null, set: async (k, v) => { mem.set(k, { t: Date.now(), v }); } }, storeOf: (d) => ({ name: d, cat: 'shoes' }) });
+  const best = await c.bestSellers('fake-a.com', 12), first = await c.products('fake-a.com', 1, 16);
+  ok(best.length === 6 && best[0].title === first[first.length - 1].title, 'best sellers: the store\'s best-selling order (collections/all, sort_by=best-selling)');
+  const pages = []; for (let p = 1; p < 6; p++) { const l = await c.products('big.com', p, 30); pages.push(l.length); if (l.length < 30) break; }
+  eq(pages, [30, 30, 10], 'store page: every page of products.json, until a short page says that is all');
+}
+
 // 1.7.1: search (src/search.js): normalising, ranking, dedupe, the store pool, filters and the fan out
 T('search', () => {
   const SR = require('../src/search');
@@ -666,7 +705,7 @@ async function searchFanOut() {
   ok(seen3.length === 0, 'fan out: a new search cancels the old one, nothing more is reported');
 }
 
-asyncTests().then(() => currencyTests()).then(() => searchFanOut()).catch(e => { fail++; console.log('FAIL [shopify client] threw ' + e.stack); }).then(() => ratesTests()).catch(e => { fail++; console.log('FAIL [rates] threw ' + e.stack); }).then(() => {
+asyncTests().then(() => currencyTests()).then(() => bestAndPages()).then(() => searchFanOut()).catch(e => { fail++; console.log('FAIL [shopify client] threw ' + e.stack); }).then(() => ratesTests()).catch(e => { fail++; console.log('FAIL [rates] threw ' + e.stack); }).then(() => {
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 });

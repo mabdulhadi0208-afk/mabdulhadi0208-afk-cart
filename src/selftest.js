@@ -180,6 +180,15 @@ async function run(ctx) {
     const tabs0 = ctx.tabs.size;
     await js(`window.__drop.openNativeStore('amazon.com')`); await wait(400);
     check(ctx.tabs.size === tabs0 && await js(`/does not share/.test(document.querySelector('.view').textContent)`), 'a store without a product feed gets a native page, its site does not open');
+    // 1.10.3: a store's name as the search: its banner, its best sellers, and the banner opens Drop's own store page
+    const tabs1 = ctx.tabs.size;
+    await js(`(() => { const d = window.__drop; d.S.srch = null; d.S.searchQ = 'allbirds'; d.go('search'); })()`);
+    const ban = await waitFor(() => js(`(document.querySelector('.srb .srb-name') || {}).textContent`), 8000, 'store banner');
+    const best = await waitFor(() => js(`document.querySelectorAll('#sr-best .pc').length`), 8000, 'best sellers');
+    check(ban === 'Allbirds' && best >= 2, `searching a store's name shows its banner and best sellers (${ban}, ${best})`);
+    await js(`document.querySelector('.srb').click()`);
+    const sv3 = await waitFor(() => js(`window.__drop.S.view === 'store' && window.__drop.S.st.domain`), 8000, 'store page from the banner');
+    check(sv3 === 'allbirds.com' && ctx.tabs.size === tabs1, `the banner opens the store's page in Drop, not its site (${sv3})`);
     const sv2 = ctx.savedDoc.get().find(x => x.shopify);
     await ctx.checkPrices(true, [sv2.id]);
     check(!ctx.savedDoc.get().find(x => x.id === sv2.id).lastError, 'a Shopify item is price-checked from its JSON');

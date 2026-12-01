@@ -22,6 +22,9 @@ Drop is a shopping app for Mac and Windows that works with any online store in t
   You pay the store directly.
 - **Search everywhere.** Products you can buy right here come first, then the web and your chosen stores' own search
   pages.
+- **Find any store by name.** Type a store the way you say it (prodirect, jd, zalando) and it comes first, as a
+  banner that opens the store right inside Drop, with its best sellers and stores like it underneath. A store's page
+  keeps loading as you scroll, through everything it sells.
 - **Save and watch prices.** Tap the heart on any product. Drop keeps a price history with a small chart, sorts things
   into collections, and tells you when a price drops or a sold-out item is back.
 - **Track every parcel.** Orders add themselves when you check out (Drop reads the confirmation page). Paste any

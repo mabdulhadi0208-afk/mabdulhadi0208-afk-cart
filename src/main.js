@@ -663,6 +663,8 @@ h('shop:store', async (domain, page = 1) => {
   const items = await shop.products(domain, Math.max(1, page | 0), 30);
   return { items: items || [], more: !!(items && items.length >= 30), failed: !items };
 });
+// 1.10.3: a store's best sellers, for the store row on the search page
+h('shop:best', async (domain) => { if (!shopifyStore(domain)) return { items: [], count: 0 }; const [items, m] = await Promise.all([shop.bestSellers(String(domain), 12), shop.meta(String(domain)).catch(() => ({}))]); return { items: items || [], count: (m && m.count) || 0 }; });
 h('shop:product', async (domain, handle) => { if (!shopifyStore(domain)) return null; return shop.product(domain, String(handle || '')); });
 h('shop:search', async (q, domain) => {
   q = String(q || '').trim().slice(0, 80); if (!q) return [];
