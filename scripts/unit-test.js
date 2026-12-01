@@ -528,6 +528,11 @@ T('search 1.9.2', () => {
   const ab = SR.brandsIn('allbirds wool runner', ST.STORES).brands[0];
   ok(ab && ab.domain === 'allbirds.com' && ab.shopify, 'brand: a store in the directory is a brand too (Allbirds, on Shopify)');
   eq(SR.brandsIn('black linen dress', ST.STORES).brands, [], 'brand: plain words are not brands');
+  const pd = SR.plan(ST.STORES, 'prodirect', KO);
+  ok(pd.brands[0] && pd.brands[0].domain === 'prodirectsport.com' && pd.domains[0] === 'prodirectsport.com', 'brand: a store name typed as one word ("prodirect" is Pro:Direct Sport), its store asked first');
+  eq(SR.queriesFor(pd, 'prodirectsport.com'), ['*', 'prodirect'], "plan: only the store's name asks for its newest products");
+  ok(SR.rank([{ title: 'adidas Predator Elite FG', vendor: 'adidas', store: 'Pro:Direct Sport', domain: 'prodirectsport.com', key: 'p/1', price: 200, image: 'x' }], 'prodirect').full === 1, 'rank: everything the store sells matches its name');
+  eq(SR.brandsIn('dress', ST.STORES).brands, [], 'brand: a word is not a store just because a shop name starts with it');
   eq(SR.brandsIn('mind 001', ST.STORES).brands, [], 'brand: nor numbers or words like "mind"');
   // the plan
   const pn = SR.plan(ST.STORES, 'nike mind 001', { ...KO, known: { nike: ['undefeated.com', 'kith.com'] }, n: 150 });

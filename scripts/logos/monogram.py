@@ -42,7 +42,7 @@ def tile(host, name):
     return im
 
 def main():
-    stores = json.loads(subprocess.check_output(['node', '-e', "process.stdout.write(JSON.stringify(require('./src/stores').STORES.map(s => [s.domain, s.name])))"], cwd=ROOT))
+    stores = json.loads(subprocess.check_output(['node', '-e', "process.stdout.write(JSON.stringify(require('./src/stores').STORES.filter(s => !s.mono).map(s => [s.domain, s.name])))"], cwd=ROOT))
     made = []
     for dom, name in stores:
         host = dom.split('/')[0].lower()

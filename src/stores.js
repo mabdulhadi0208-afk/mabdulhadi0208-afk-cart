@@ -15,6 +15,8 @@
 // (scripts/logos/monogram.py), so Drop never fetches a logo for them from anywhere.
 // 1.9.1: batch 2, the stores after "Filiere 3e", the same way, plus a stricter pass (scripts/stores/post.py: no gambling fronts,
 // clubs, unions, services or organisations) and a fresh live check (check.py). Monogram tiles again.
+// 1.10.1: famous retailers the directory still missed (Pro:Direct, JD Sports and Foot Locker abroad, more Zalando countries and
+// the like), hand-picked, each checked live, with real logos, at the end of the hand-made block (before "Kikki.K").
 
 const CATEGORIES = [
   ['market', 'Marketplaces'], ['dept', 'Department stores'], ['fashion', 'Fashion'], ['shoes', 'Shoes'],
@@ -932,6 +934,64 @@ Firebox|firebox.com|indie|GB,WW|
 Menkind|menkind.co.uk|indie|GB|
 Oliver Bonas|oliverbonas.com|home|GB|
 Typo|cottonon.com/typo|office|AU,NZ|
+Pro:Direct Sport|prodirectsport.com|sport|GB,WW|S|sh
+JD Sports US|jdsports.com|shoes|US|/search/{q}
+JD Sports France|jdsports.fr|shoes|FR|/search/{q}/
+JD Sports Germany|jdsports.de|shoes|DE|/search/{q}/
+JD Sports Netherlands|jdsports.nl|shoes|NL|/search/{q}/
+JD Sports Spain|jdsports.es|shoes|ES|/search/{q}/
+JD Sports Italy|jdsports.it|shoes|IT|/search/{q}/
+JD Sports Australia|jd-sports.com.au|shoes|AU|/search/{q}/
+Foot Locker UK|footlocker.co.uk|shoes|GB|/search?query={q}
+Foot Locker Germany|footlocker.de|shoes|DE|/search?query={q}
+Foot Locker France|footlocker.fr|shoes|FR|/search?query={q}
+Foot Locker Canada|footlocker.ca|shoes|CA|/search?query={q}
+Foot Locker Australia|footlocker.com.au|shoes|AU|/search?query={q}
+Footpatrol|footpatrol.com|shoes|GB|/search/?q={q}
+Offspring|offspring.co.uk|shoes|GB|/search?q={q}
+43einhalb|43einhalb.com|shoes|DE|/en/search?q={q}
+Solebox|solebox.com|shoes|DE|/en/search?q={q}
+Snipes USA|snipesusa.com|shoes|US|/search?q={q}
+Footshop|footshop.com|shoes|CZ,WW|/en/search?q={q}
+Zalando France|zalando.fr|fashion|FR|/catalogue/?q={q}
+Zalando Italy|zalando.it|fashion|IT|/catalogo/?q={q}
+Zalando Spain|zalando.es|fashion|ES|/catalogo/?q={q}
+Zalando Netherlands|zalando.nl|fashion|NL|/catalogus/?q={q}
+Zalando Poland|zalando.pl|fashion|PL|/katalog/?q={q}
+Zalando Sweden|zalando.se|fashion|SE|/katalog/?q={q}
+Mango|mango.com|fashion|ES,WW|/us/en/search?q={q}
+Adidas UK|adidas.co.uk|shoes|GB|/search?q={q}
+Mizuno|mizunousa.com|shoes|US|/search?q={q}
+Ecco|ecco.com|shoes|DK,WW|/us/search?q={q}
+Notino|notino.co.uk|beauty|CZ,WW|/search.asp?exps={q}
+Decathlon UK|decathlon.co.uk|sport|GB|/search?Ntt={q}
+Decathlon France|decathlon.fr|sport|FR|/search?Ntt={q}
+Intersport|intersport.de|sport|DE|/search/?q={q}
+Bergfreunde|bergfreunde.eu|sport|DE,WW|/search/?q={q}
+Sigma Sports|sigmasports.com|sport|GB|/search?q={q}
+Fanatics|fanatics.com|sport|US,WW|/?query={q}
+Lids|lids.com|fashion|US|/search?query={q}
+Amazon Ireland|amazon.ie|market|IE|/s?k={q}
+Netshoes|netshoes.com.br|sport|BR|/busca?nsCat=Natural&q={q}
+Zooplus|zooplus.co.uk|pets|DE,WW|/esearch.htm#!&search={q}
+PlayStation Direct|direct.playstation.com|games|US|/en-us/search?q={q}
+Omega|omegawatches.com|jewelry|CH,WW|/en-us/search?q={q}
+Ray-Ban|ray-ban.com|fashion|IT,WW|/usa/search?q={q}
+Oakley|oakley.com|sport|US,WW|/en-us/search?q={q}
+Aldo|aldoshoes.com|shoes|CA,WW|S|sh
+Lands' End|landsend.com|fashion|US|/search?Ntt={q}
+L.L.Bean|llbean.com|sport|US|/llb/search/?freeText={q}
+Carhartt|carhartt.com|fashion|US|/search?q={q}
+Supreme|supreme.com|fashion|US,WW|
+Palace|palaceskateboards.com|fashion|GB,WW|
+Bape|bape.com|fashion|JP,WW|/search?q={q}
+Patta|patta.nl|fashion|NL,WW|S|sh
+Gamma|gamma.nl|diy|NL|/assortiment/zoeken?text={q}
+Kogan|kogan.com|market|AU|/au/search/?q={q}
+Catch|catch.com.au|market|AU|/search?query={q}
+Trademe|trademe.co.nz|market|NZ|/a/search?search_string={q}
+Beams|beams.co.jp|fashion|JP|/search/?q={q}
+United Arrows|store.united-arrows.co.jp|fashion|JP|/search/?q={q}
 Kikki.K|kikki-k.com|office|AU||sh
 HTC|htc.com|tech|TW|
 Chanel|chanel.com|fashion|FR|

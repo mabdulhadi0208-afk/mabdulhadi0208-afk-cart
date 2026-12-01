@@ -1238,11 +1238,10 @@
   // WHATS_NEW holds ONLY this version's changes. Rewrite it with every release.
   // version is the major.minor the screen belongs to; release is the exact version. It shows once per release, so a
   // patch shows its own changes to people who already saw the minor's.
-  const WHATS_NEW = { version: '1.10', release: '1.10.0', lead: 'Twice the stores.', sub: 'On the way to 150,000: the directory now has 32,850 real stores.', fine: 'Version 1.10.0. Every feature you had is still here.', items: [
-    ['var(--accent)', I.stores, '32,850 stores', '16,824 more real stores joined the directory, from 100 countries. Find them in Stores and in search.'],
-    ['var(--accent)', I.bag, '20,409 open right here', 'Every new store opens inside Drop, with real products and prices you can buy in one step.'],
-    ['var(--accent)', I.spark, 'Every one checked', 'Each new store was checked live: it is open, has real products with prices and pictures, and is not adult, gambling, drugs, weapons or tobacco.'],
-    ['var(--accent)', I.search, 'Still instant', 'Stores and search stay quick with the bigger directory: the new stores load after Drop opens.'],
+  const WHATS_NEW = { version: '1.10', release: '1.10.1', lead: 'The big names.', sub: '58 famous stores Drop was missing, Pro:Direct among them.', fine: 'Version 1.10.1. Every feature you had is still here.', items: [
+    ['var(--accent)', I.stores, 'Pro:Direct and friends', 'Pro:Direct, JD Sports and Foot Locker in more countries, more Zalando countries, Footpatrol, Solebox, Snipes USA, Supreme, Palace, BAPE, Patta and more joined.'],
+    ['var(--accent)', I.spark, 'Their real logos', 'Each one shows its own logo, bundled inside Drop, so it appears at once.'],
+    ['var(--accent)', I.bag, '32,908 stores', 'The directory now holds 32,908 real stores, 20,412 of them open right here in Drop.'],
   ] };
   function intro(kind = 'welcome') {
     const el = $('#intro');

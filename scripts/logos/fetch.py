@@ -32,7 +32,7 @@ MIN_REAL = 96          # below this, a monogram reads better than the picture
 UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36'
 
 def stores():
-    out = json.loads(subprocess_out("process.stdout.write(JSON.stringify(require('./src/stores').STORES.map(s => [s.domain, s.name, !!s.shopify])))"))
+    out = json.loads(subprocess_out("process.stdout.write(JSON.stringify(require('./src/stores').STORES.filter(s => !s.mono).map(s => [s.domain, s.name, !!s.shopify])))"))
     seen = {}
     for d, n, sh in out:
         h = d.lower().split('/')[0].removeprefix('www.')

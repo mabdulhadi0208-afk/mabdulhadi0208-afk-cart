@@ -147,7 +147,7 @@
       const plan = SR.plan(ST.STORES.filter(s => !skip.has(new URL(SH.baseOf(s.domain)).hostname)), q, { favs: favs(), tasteCats: P ? TA.top(P.cats, 3) : [], kindOf: (x) => TA.kindOf({ title: x }).kind, related: TA.related, cats: ST.CATEGORIES, mem, known: window.DROP_STOCKISTS || null, n: 72 });
       const brands = plan.brands.map(b => b.name);
       const run = webSearch = SR.fanOut({ q, domains: plan.domains, conc: 12, enough: SR.enoughOf(q, { min: 24 }),
-        ask: (d) => SR.askEach((dd, qq) => shop.storeSearch(dd, qq, 10, { brands, match: (items, x) => SR.rank(items, x) }), d, SR.queriesFor(plan, d)),
+        ask: (d) => SR.askEach((dd, qq) => (qq === '*' ? shop.products(dd, 1, 30).then(l => l || []) : shop.storeSearch(dd, qq, 10, { brands, match: (items, x) => SR.rank(items, x) })), d, SR.queriesFor(plan, d)),
         onStore: (items, info) => { if (items.length) ls.set('stockists', SR.learn(ls.get('stockists', {}), items)); emit('search:batch', { id: String(id || ''), items, ...info }); } });
       run.done.then(() => { if (webSearch === run) webSearch = null; }).catch(() => {}); return { total: plan.domains.length, rest: plan.rest, brands }; },
     shopSave: async (p, variant, collection) => { if (!p || !p.handle || !ST.byBase(p.base)) throw new Error('Not a store product'); return saveProduct(SH.toSaved(p, variant), collection || ''); },

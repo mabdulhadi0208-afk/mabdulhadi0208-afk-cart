@@ -25,7 +25,7 @@ async function search(base, q, web) {
   const plan = SR.plan(ST.STORES, q, { kindOf: (x) => TA.kindOf({ title: x }).kind, related: TA.related, cats: ST.CATEGORIES, known: require('../src/stockists.json'), n: web ? 72 : 150 });
   const brands = plan.brands.map(b => b.name), events = [];
   const run = SR.fanOut({ q, domains: plan.domains, conc: web ? 12 : 24, enough: SR.enoughOf(q, web ? { min: 24 } : {}),
-    ask: (d) => SR.askEach((dd, qq) => shop.storeSearch(dd, qq, 10, { brands, match: (items, x) => SR.rank(items, x) }), d, SR.queriesFor(plan, d)),
+    ask: (d) => SR.askEach((dd, qq) => (qq === '*' ? shop.products(dd, 1, 30).then(l => l || []) : shop.storeSearch(dd, qq, 10, { brands, match: (items, x) => SR.rank(items, x) })), d, SR.queriesFor(plan, d)),
     onStore: (items, info) => events.push({ n: items.length, ...info }) });
   const all = await run.done;
   return { plan, events, all, ranked: SR.rank(all, q) };

@@ -685,7 +685,7 @@ h('shop:searchAll', (q, id) => {
   const send = (d) => { if (wc && !wc.isDestroyed()) wc.send('search:batch', d); };
   const brands = plan.brands.map(b => b.name);
   const run = searchRun = SR.fanOut({ q, domains: plan.domains, conc: 24, enough: SR.enoughOf(q),
-    ask: (d) => SR.askEach((dd, qq) => shop.storeSearch(dd, qq, 10, { brands, match: (items, x) => SR.rank(items, x) }), d, SR.queriesFor(plan, d)),
+    ask: (d) => SR.askEach((dd, qq) => (qq === '*' ? shop.products(dd, 1, 30).then(l => l || []) : shop.storeSearch(dd, qq, 10, { brands, match: (items, x) => SR.rank(items, x) })), d, SR.queriesFor(plan, d)),
     onStore: (items, info) => { memLearn(items); send({ id, items, ...info }); } });
   run.done.then(() => { if (searchRun === run) searchRun = null; }).catch(() => {});
   return { total: plan.domains.length, rest: plan.rest, brands };
