@@ -572,6 +572,23 @@ async function bestAndPages() {
   ok(best.length === 6 && best[0].title === first[first.length - 1].title, 'best sellers: the store\'s best-selling order (collections/all, sort_by=best-selling)');
   const pages = []; for (let p = 1; p < 6; p++) { const l = await c.products('big.com', p, 30); pages.push(l.length); if (l.length < 30) break; }
   eq(pages, [30, 30, 10], 'store page: every page of products.json, until a short page says that is all');
+  // 1.10.4: a brand split over many collections (Pro:Direct: football-adidas-boots, running-adidas-shoes; no /collections/adidas)
+  const mk = (t, i) => ({ id: 5000 + i, title: t, handle: 'p-' + i, vendor: /adidas/i.test(t) ? 'adidas' : 'Puma', product_type: 'Boots', images: [{ src: 'https://cdn.shopify.com/p.jpg' }], options: [], variants: [{ id: 7000 + i, price: '90', available: true }] });
+  const cols = { 'football-adidas-boots': ['adidas Predator Elite FG', 'adidas F50 Pro FG'], 'running-adidas-shoes': ['adidas Adizero Evo SL'], 'football-adidas-boots-sale': ['adidas Copa Pure Sale'], 'football-puma-boots': ['Puma Future 8'] };
+  const fetch2 = async (url) => {
+    const u = new URL(url); let n = 0;
+    if (u.pathname === '/collections.json') return { status: 200, json: { collections: Object.entries(cols).map(([h, l]) => ({ handle: h, products_count: l.length })).concat([{ handle: 'adidas', products_count: 0 }]) } };
+    const m = /^\/collections\/([a-z0-9-]+)\/products\.json$/.exec(u.pathname);
+    if (m) return { status: 200, json: { products: (cols[m[1]] || []).map(t => mk(t, ++n + m[1].length * 10)) } };
+    if (u.pathname === '/products.json') return { status: 200, json: { products: [mk('Puma Future 8', 1)] } };
+    if (u.pathname === '/meta.json') return { status: 200, json: { currency: 'GBP' } };
+    return { status: 404, json: null };
+  };
+  const mem2 = new Map(); const c2 = SH.createClient({ fetchJSON: fetch2, suggest: false, probe: 'product', cache: { get: async (k) => mem2.get(k) || null, set: async (k, v) => { mem2.set(k, { t: Date.now(), v }); } }, storeOf: () => ({ name: 'Split', cat: 'sport' }) });
+  const ad = await c2.storeSearch('split.com', 'adidas', 10, { brands: ['adidas'] });
+  ok(ad.length >= 3 && ad.every(p => /adidas/i.test(p.title)) && ad.some(p => /Adizero/.test(p.title)), `web search: a brand spread over a store's collections is found (${ad.map(p => p.title).join(', ')})`);
+  const pr = await c2.storeSearch('split.com', 'adidas predator', 10, { brands: ['adidas'] });
+  ok(pr.length && /Predator/.test(pr[0].title), 'web search: a brand and a model find the model in the brand\'s collections');
 }
 
 // 1.7.1: search (src/search.js): normalising, ranking, dedupe, the store pool, filters and the fan out

@@ -1298,10 +1298,10 @@
   // WHATS_NEW holds ONLY this version's changes. Rewrite it with every release.
   // version is the major.minor the screen belongs to; release is the exact version. It shows once per release, so a
   // patch shows its own changes to people who already saw the minor's.
-  const WHATS_NEW = { version: '1.10', release: '1.10.3', lead: 'Type a store, get the store.', sub: 'Search any store by name and step straight into it.', fine: 'Version 1.10.3. Every feature you had is still here.', items: [
-    ['var(--accent)', I.stores, 'Every store by name', 'Type a store the way you say it, like prodirect or jd, and it comes first, with a big banner. Any of the 32,000 stores in Drop.'],
-    ['var(--accent)', I.bag, 'Its best sellers', 'Under the banner: what sells best there, then stores like it, then the products that match.'],
-    ['var(--accent)', I.spark, 'Everything it has', 'The banner opens the store right here in Drop, and its page now keeps loading as you scroll, with its kinds of product to filter by.'],
+  const WHATS_NEW = { version: '1.10', release: '1.10.4', lead: 'Search finds the whole store.', sub: 'A brand now turns up everything a big store has of it.', fine: 'Version 1.10.4. Every feature you had is still here.', items: [
+    ['var(--accent)', I.stores, 'Every collection searched', 'Search adidas and Drop looks through every adidas collection a store keeps, like football boots and running shoes, not just its newest products.'],
+    ['var(--accent)', I.bag, 'Models too', 'adidas predator or nike tiempo finds the exact model, even in stores with thousands of products.'],
+    ['var(--accent)', I.spark, 'Same on the web', 'drop.getlumen.info searches the same way, so the website finds what the app finds.'],
   ] };
   function intro(kind = 'welcome') {
     const el = $('#intro');
