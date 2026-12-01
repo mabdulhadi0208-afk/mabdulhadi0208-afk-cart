@@ -319,11 +319,38 @@
     const handleOf = (b) => String(b || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
     // o.brands: brand names in the query (their collections are searched too); o.match(items, q): how products are
     // matched without the store's own search (default localMatch: every word)
+    // 1.10.4: the store's collection list (/collections.json, any site may read it). Big stores split a brand over many
+    // collections (Pro:Direct: football-adidas-boots, running-adidas-shoes...) and keep no plain /collections/adidas
+    async function collectionList(domain) {
+      const v = await cached(`cl3:${domain}`, TTL.meta, async () => {
+        const out = [];
+        for (let page = 1; page <= 4; page++) {
+          const j = await get(domain, `/collections.json?limit=250&page=${page}`, 9000, true);
+          if (!j) { if (page === 1) return j === null ? null : undefined; break; }
+          const c = Array.isArray(j.collections) ? j.collections : [];
+          for (const x of c) if (x && /^[a-z0-9-]{2,80}$/.test(String(x.handle))) out.push([x.handle, Number(x.products_count) || 0]);
+          if (c.length < 250) break;
+        }
+        return out;
+      });
+      return v || [];
+    }
+    // the collections whose handle holds every word of a term (a brand, or the query), biggest first; sale lists last
+    function collectionsFor(list, term, n = 3) {
+      const words = handleOf(term).split('-').filter(w => w.length > 1); if (!words.length) return [];
+      const has = (h) => { const parts = h.split('-'); return words.every(w => parts.includes(w)); };
+      return list.filter(([h, c]) => c !== 0 && has(h))
+        .sort((a, b) => (a[0] === words.join('-') ? -1 : 0) - (b[0] === words.join('-') ? -1 : 0) || (/-sale$/.test(a[0]) - /-sale$/.test(b[0])) || b[1] - a[1])
+        .slice(0, n).map(x => x[0]);
+    }
     async function listSearch(domain, q, o = {}) {
-      const lists = await Promise.all([...(o.brands || []).slice(0, 2).map(b => collection(domain, handleOf(b)).catch(() => null)), products(domain, 1, 250).catch(() => null)]);
+      const terms = [...(o.brands || []).slice(0, 2)]; if (!terms.some(b => handleOf(b) === handleOf(q))) terms.push(q);
+      const all = await collectionList(domain).catch(() => []);
+      const handles = new Set(); for (const t of terms) { handles.add(handleOf(t)); for (const h of collectionsFor(all, t)) handles.add(h); }
+      const lists = await Promise.all([...[...handles].slice(0, 6).map(h => collection(domain, h).catch(() => null)), products(domain, 1, 250).catch(() => null)]);
       const seen = new Set(), items = [];
       for (const p of lists.flat()) if (p && !seen.has(p.key)) { seen.add(p.key); items.push(p); }
-      return (o.match || localMatch)(items, q).slice(0, 40);
+      return (o.match || localMatch)(items, q).slice(0, 60);
     }
     async function storeSearch(domain, q, limit = 10, o = {}) {
       q = String(q || '').trim().slice(0, 80); if (!q) return [];
@@ -352,7 +379,7 @@
       const got = await Promise.all(domains.map(d => storeSearch(d, q, per).catch(() => [])));
       return interleave(got.map(g => (g || []).filter(p => p.image).slice(0, per)));
     }
-    return { meta, products, product, collection, bestSellers, storeSearch, feed, search, isDead };
+    return { meta, products, product, collection, collectionList, bestSellers, storeSearch, feed, search, isDead };
   }
   // list entries keep what a card and a first look need; the product page loads the rest
   const slim = (p) => ({ ...p, images: p.images.slice(0, 6), variants: p.variants.slice(0, 60) });
