@@ -201,12 +201,25 @@
       if ([401, 402, 403, 404, 410, 423, 429].includes(r.status) || (r.status === 200 && !r.json)) await markDead(domain, r.status);
       return r.status >= 500 || r.status === 0 ? undefined : null;
     }
+    // meta.json gives the shop's base currency, but a Shopify Markets domain (onsize.sk next to onsize.eu) prices its
+    // products.json in its own market's currency. When this domain is not the shop's primary domain and its country
+    // ending names a currency, that currency is the one the prices are in.
+    const TLD_CUR = { at: 'EUR', be: 'EUR', cy: 'EUR', de: 'EUR', ee: 'EUR', es: 'EUR', fi: 'EUR', fr: 'EUR', gr: 'EUR', ie: 'EUR', it: 'EUR', lt: 'EUR', lu: 'EUR', lv: 'EUR', mt: 'EUR', nl: 'EUR', pt: 'EUR', sk: 'EUR', si: 'EUR', hr: 'EUR',
+      uk: 'GBP', ch: 'CHF', se: 'SEK', dk: 'DKK', no: 'NOK', pl: 'PLN', cz: 'CZK', hu: 'HUF', ro: 'RON', bg: 'BGN', ca: 'CAD', au: 'AUD', nz: 'NZD', jp: 'JPY', in: 'INR', sg: 'SGD', hk: 'HKD', ae: 'AED', sa: 'SAR', za: 'ZAR', mx: 'MXN', br: 'BRL', kr: 'KRW', tr: 'TRY' };
+    function marketCurrency(domain, j) {
+      const base = /^[A-Z]{3}$/.test(j.currency || '') ? j.currency : '';
+      const host = String(domain).replace(/^https?:\/\//, '').replace(/^www\./, '').split('/')[0].toLowerCase();
+      const primary = String(j.domain || '').replace(/^www\./, '').toLowerCase();
+      const tld = host.split('.').pop();
+      if (primary && host !== primary && TLD_CUR[tld] && TLD_CUR[tld] !== base) return TLD_CUR[tld];
+      return base;
+    }
     function meta(domain) {
-      return cached('meta:' + domain, TTL.meta, async () => {
+      return cached('meta2:' + domain, TTL.meta, async () => {
         if (await isDead(domain)) return { currency: '' };
         let r; try { r = await fetchJSON(baseOf(domain) + '/meta.json', 6000); } catch { return undefined; }
         const j = r && r.status === 200 && r.json;
-        return j ? { currency: /^[A-Z]{3}$/.test(j.currency || '') ? j.currency : '', name: clean(j.name || '', 60) } : (r && r.status ? { currency: '' } : undefined);
+        return j ? { currency: marketCurrency(domain, j), name: clean(j.name || '', 60) } : (r && r.status ? { currency: '' } : undefined);
       });
     }
     async function products(domain, page = 1, limit = 30) {
