@@ -115,6 +115,8 @@
   function format(amount, cur, { locale, whole = true } = {}) {
     const n = Number(amount);
     if (amount == null || !Number.isFinite(n)) return '';
+    // 1.10.2: XXX = the store's currency could not be confirmed: the bare number, never a guessed symbol or conversion
+    if (cur === 'XXX') return n.toLocaleString(locale || undefined, { maximumFractionDigits: 2 });
     const c = /^[A-Z]{3}$/.test(cur || '') ? cur : 'USD', d = digits(c);
     const frac = whole && Math.abs(n - Math.round(n)) < 1e-9 ? 0 : d;
     try { return new Intl.NumberFormat(locale || undefined, { style: 'currency', currency: c, minimumFractionDigits: frac, maximumFractionDigits: frac }).format(n); } catch { return c + ' ' + n.toFixed(frac); }
@@ -124,7 +126,7 @@
     const cur = storeCur || 'USD';
     const original = format(amount, cur, opts);
     if (!original) return { text: '', converted: false, original: '' };
-    const v = want && want !== cur ? convert(amount, cur, want, R) : null;
+    const v = want && want !== cur && cur !== 'XXX' ? convert(amount, cur, want, R) : null;
     if (v == null) return { text: original, converted: false, original };
     return { text: format(v, want, { ...opts, whole: false }), converted: true, original, cur: want };
   }

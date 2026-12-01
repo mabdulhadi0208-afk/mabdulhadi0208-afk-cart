@@ -513,7 +513,8 @@
   // 1.4: the last feed is kept (localStorage, per category) and painted at once on the next launch, so Discover is never
   // an empty skeleton when anything was seen before; a fresh first page is fetched behind it and swapped in while the
   // person is still at the top. Off in the self test, and namespaced by the fake-store base, so tests never see it.
-  const feedKey = (cat, ns) => 'drop-feed3:' + (ns || '') + ':' + (cat || ''); // 1.9.2.1: fresh, after the currency fix
+  // 1.10.2: drop-feed3, so a feed kept before the currency fix (prices in the wrong currency) is never painted
+  const feedKey = (cat, ns) => 'drop-feed3:' + (ns || '') + ':' + (cat || '');
   function fromCache() {
     const F = S.feed; if (S.info.selftest) return false;
     const c = store.get(feedKey(F.cat, S.info.ns), null);
@@ -692,7 +693,7 @@
   function ppCurHTML(price, cur, store) {
     if (price == null) return '';
     const d = pd(price, cur);
-    return `<div class="pp-cur">${d.converted ? `<span>Converted from <b>${esc(d.original)}</b>, the price ${esc(store)} charges</span>` : `<span>Shown in ${esc(CU.nameOf(cur || 'USD'))}, the store's currency</span>`}<button class="lnk" data-curpick>${esc(wantCur() || 'Store currency')}<svg viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></svg></button></div>`;
+    return `<div class="pp-cur">${d.converted ? `<span>Converted from <b>${esc(d.original)}</b>, the price ${esc(store)} charges</span>` : cur === 'XXX' ? `<span>The price ${esc(store)} shows, in its own currency. Drop could not confirm which one, so it does not convert it</span>` : `<span>Shown in ${esc(CU.nameOf(cur || 'USD'))}, the store's currency</span>`}<button class="lnk" data-curpick>${esc(wantCur() || 'Store currency')}<svg viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></svg></button></div>`;
   }
   // the currency picker: searchable, from Settings and from the product page price
   async function currencyPicker() {
@@ -1238,10 +1239,10 @@
   // WHATS_NEW holds ONLY this version's changes. Rewrite it with every release.
   // version is the major.minor the screen belongs to; release is the exact version. It shows once per release, so a
   // patch shows its own changes to people who already saw the minor's.
-  const WHATS_NEW = { version: '1.10', release: '1.10.1', lead: 'The big names.', sub: '58 famous stores Drop was missing, Pro:Direct among them.', fine: 'Version 1.10.1. Every feature you had is still here.', items: [
-    ['var(--accent)', I.stores, 'Pro:Direct and friends', 'Pro:Direct, JD Sports and Foot Locker in more countries, more Zalando countries, Footpatrol, Solebox, Snipes USA, Supreme, Palace, BAPE, Patta and more joined.'],
-    ['var(--accent)', I.spark, 'Their real logos', 'Each one shows its own logo, bundled inside Drop, so it appears at once.'],
-    ['var(--accent)', I.bag, '32,908 stores', 'The directory now holds 32,908 real stores, 20,412 of them open right here in Drop.'],
+  const WHATS_NEW = { version: '1.10', release: '1.10.2', lead: 'Prices you can trust.', sub: 'Prices from stores abroad convert correctly.', fine: 'Version 1.10.2. Every feature you had is still here.', items: [
+    ['var(--accent)', I.globe, 'Prices from stores abroad convert correctly', 'Drop now asks each store which currency its prices are really in, so a pair of slides at 166 euros is no longer shown as 49 cents.'],
+    ['var(--accent)', I.spark, 'A second look at odd prices', 'If a store\'s prices still make no sense once converted, Drop checks again, and shows the store\'s own price rather than a wrong one.'],
+    ['var(--accent)', I.bag, 'Saved items fix themselves', 'Anything you saved from such a store picks up the right currency on its next price check.'],
   ] };
   function intro(kind = 'welcome') {
     const el = $('#intro');
@@ -1624,12 +1625,21 @@
     S.rates = G.rates ? await G.rates().catch(() => null) : null;
     badges(); render();
     // 1.10, the web: the big directory arrives in chunks after the first paint; the Stores screen and logos catch up
-    if (G.onStores) G.onStores(() => { S.mono = null; badges(); if (S.view === 'stores') { lastKey = ''; render(); } });
+    // 1.10.2: every "N stores" catches up when the rest arrives: the search panel's footer (badges), the Stores screen,
+    // Discover's store shelf ("Find more") and an empty hero ("Fresh from N stores")
+    const storesGrew = () => {
+      S.mono = null; badges();
+      if (S.view === 'stores') { lastKey = ''; render(); return; }
+      if (S.view !== 'home') return;
+      const top = $('#home-top'); if (top) { top.innerHTML = homeTopHTML(); hydrate(top); }
+      if ($('#hero .hs.sk')) paintHero();
+    };
+    if (G.onStores) G.onStores(storesGrew);
     // the app: the big directory comes as one string after the first paint, read here into the same list
     if (G.storesMore) setTimeout(() => G.storesMore().then(t => {
       let n = 0;
       for (const line of String(t || '').split('\n')) { const [name, domain, cat, cc] = line.split('|'); if (!name || !domain || !cat || line[0] === '#') continue; S.stores.push({ name, domain, cat, countries: cc ? cc.split(',') : ['WW'], search: '/search?q={q}', shopify: true, mono: true }); n++; }
-      if (n) { S.mono = null; badges(); if (S.view === 'stores') { lastKey = ''; render(); } }
+      if (n) storesGrew();
     }).catch(() => {}), 300);
     G.updState().then(renderUpd).catch(() => {});
     G.ready();

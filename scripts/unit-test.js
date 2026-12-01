@@ -356,6 +356,13 @@ async function ratesTests() {
     await pr.refresh(); eq([asked.length, pr.get().rates.AED], [1, 3.67], 'er-api up: one request, every currency'); }
   const fx = mk({ fixed: { base: 'USD', date: 'x', rates: { USD: 1, EUR: 2 } } }); await fx.refresh(); eq([calls, fx.get().rates.EUR], [c0, 2], 'fixed test rates never fetch');
 }
+// 1.10.2: the web's Download button keeps its label and icon (a comment once swallowed the line that sets them)
+T('web: the Download button has its label', () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, 'web', 'shim.js'), 'utf8');
+  const line = src.split('\n').find(l => /btn\.innerHTML\s*=/.test(l)) || '';
+  ok(line && !line.slice(0, line.indexOf('btn.innerHTML')).includes('//') && /Download/.test(line), 'web: shim.js sets the Download button\'s label, outside any comment');
+  ok(/btn\.href = 'https:\/\/getlumen\.info\/#get-drop';\s*$/m.test(src), 'web: the Download link is https://getlumen.info/#get-drop');
+});
 T('no emojis anywhere in the app', () => {
   const files = [];
   const walk = (d) => { for (const f of fs.readdirSync(d)) { const p = path.join(d, f); if (fs.statSync(p).isDirectory()) walk(p); else if (/\.(js|html|css|json|md)$/.test(f)) files.push(p); } };
@@ -478,6 +485,54 @@ async function asyncTests() {
   const cl = SH.createClient({ fetchJSON, cache, now: () => t, suggest: false });
   const ls = await cl.storeSearch('allbirds.com', 'breezer');
   ok(ls.length === 1 && /Breezer/.test(ls[0].title), 'client: search without suggest.json matches words in the products');
+}
+
+// 1.10.2: the store's currency (the owner's screenshot: OnSize, a Hungarian shop on onsize.sk selling in euros, showed
+// EUR 166 as HUF 166, about $0.49). meta.json gives the shop's base currency; the cart and the product say what the
+// prices are in.
+async function currencyTests() {
+  const SH = require('../src/shopify'), CU = require('../src/currency');
+  const R = { base: 'USD', rates: { USD: 1, EUR: 0.92, HUF: 365, JPY: 155, GBP: 0.78 } };
+  const toUSD = (n, c) => CU.convert(n, c, 'USD', R);
+  const prod = (title, price, cur) => ({ id: 1, title, handle: title.toLowerCase().replace(/\W+/g, '-'), vendor: 'Nike', product_type: 'Shoes', images: [{ src: 'https://cdn.shopify.com/a.jpg' }], options: [{ name: 'Size', values: ['42'] }], variants: [{ id: 9, title: '42', option1: '42', price: String(price), compare_at_price: null, available: true, ...(cur ? { price_currency: cur } : {}) }] });
+  const shops = {
+    'onsize.sk': { meta: { currency: 'HUF', domain: 'onsize.eu', name: 'OnSize', money_format: '{{ amount_no_decimals }} Ft' }, cart: { currency: 'EUR' }, list: [prod('Nike Mind 001 Slide', 166), prod('Air Max 90', 149)], cur: 'EUR' },
+    'plain.com': { meta: { currency: 'USD', domain: 'plain.com' }, cart: { currency: 'USD' }, list: [prod('Tee', 30)], cur: 'USD' },
+    'noisy.hu': { meta: { currency: 'HUF', domain: 'noisy.hu' }, cart: { currency: 'HUF' }, list: [prod('Slide', 2), prod('Runner', 3)], cur: 'HUF' }, // prices that cannot be forints, and nothing says otherwise
+    'fmt.jp': { meta: { domain: 'fmt.jp', money_format: '¥{{amount_no_decimals}}' }, list: [prod('Bowl', 3200)] },
+  };
+  const calls = [];
+  const fetchJSON = async (url) => {
+    calls.push(url); const u = new URL(url), sh = shops[u.hostname.replace(/^www\./, '')]; if (!sh) return { status: 404, json: null };
+    if (u.pathname === '/meta.json') return { status: 200, json: sh.meta };
+    if (u.pathname === '/cart.json') return sh.cart ? { status: 200, json: sh.cart } : { status: 404, json: null };
+    if (u.pathname === '/products.json') return { status: 200, json: { products: sh.list } };
+    const m = /^\/products\/(.+)\.json$/.exec(u.pathname); if (m) { const p = sh.list.find(x => x.handle === m[1]); return p ? { status: 200, json: { product: prod(p.title, p.variants[0].price, sh.cur) } } : { status: 404, json: null }; }
+    return { status: 404, json: null };
+  };
+  const mk = (probe) => { const mem = new Map(); return SH.createClient({ fetchJSON, cache: { get: async (k) => mem.get(k) || null, set: async (k, v) => { mem.set(k, { t: Date.now(), v }); } }, storeOf: (d) => ({ name: d, cat: 'shoes' }), probe, toUSD }); };
+  const app = mk('cart'), web = mk('product');
+  eq((await app.products('onsize.sk'))[0].currency, 'EUR', 'currency 1.10.2: the app takes the cart currency over meta.json (HUF base, EUR market)');
+  eq((await web.products('onsize.sk'))[0].currency, 'EUR', 'currency 1.10.2: the web, on a Markets domain, takes the product\'s price_currency');
+  eq((await app.meta('onsize.sk')).how, 'cart', 'currency 1.10.2: and says where it came from');
+  eq((await web.product('onsize.sk', 'nike-mind-001-slide')).currency, 'EUR', 'currency 1.10.2: a product page uses its own price_currency');
+  eq((await web.products('plain.com'))[0].currency, 'USD', 'currency 1.10.2: a store on its own domain keeps meta.json');
+  shops['geo.com'] = { meta: { currency: 'EUR', domain: 'geo.com' }, cart: { currency: 'GBP' }, list: [prod('Jacket', 220)], cur: 'GBP' }; // napapijri.com: priced in the visitor's currency on its own domain
+  eq((await web.products('geo.com'))[0].currency, 'GBP', 'currency 1.10.2: the web trusts the product over meta.json on the store\'s own domain too');
+  eq((await app.products('geo.com'))[0].currency, 'GBP', 'currency 1.10.2: and so does the app (the cart)');
+  eq((await app.products('noisy.hu'))[0].currency, 'XXX', 'currency 1.10.2: shoes at 2 forints are not believed: shown without a conversion');
+  eq(CU.display(166, 'XXX', 'USD', R).text, '166', 'currency 1.10.2: an unconfirmed price is the bare number, never converted');
+  eq((await web.meta('fmt.jp')).currency, 'JPY', 'currency 1.10.2: no currency in meta.json: the money format\'s symbol');
+  eq(SH.curOfFormat('<span class=transcy-money>{{ amount_no_decimals }} Ft</span>'), 'HUF', 'currency 1.10.2: Ft is forints');
+  eq(SH.curOfFormat('${{amount}}'), '', 'currency 1.10.2: a bare $ says too little');
+  shops['onsize.de'] = { meta: { currency: 'HUF', domain: 'onsize.eu' }, list: [] }; // a Markets domain with no product to read
+  eq((await web.meta('onsize.de')).currency, 'EUR', 'currency 1.10.2: a Markets domain with no product: its country domain\'s currency');
+  ok(SH.marketDomain('onsize.eu', 'onsize.sk') && !SH.marketDomain('www.plain.com', 'plain.com'), 'currency 1.10.2: a Markets domain is told from the primary');
+  ok(!SH.plausible([{ price: 166 }], { currency: 'HUF', cat: 'shoes' }, toUSD), 'currency 1.10.2 guard: shoes at $0.45 are implausible');
+  ok(SH.plausible([{ price: 166 }], { currency: 'EUR', cat: 'shoes' }, toUSD), 'currency 1.10.2 guard: shoes at EUR 166 are fine');
+  ok(SH.plausible([{ price: 300 }], { currency: 'HUF', cat: 'grocery' }, toUSD) === false && SH.plausible([{ price: 600 }], { currency: 'HUF', cat: 'grocery' }, toUSD), 'currency 1.10.2 guard: any store whose median is under $1 is re-checked');
+  ok(!SH.plausible([{ price: 9e9 }], { currency: 'USD', cat: 'tech' }, toUSD), 'currency 1.10.2 guard: over $50,000 is re-checked');
+  ok(SH.plausible([{ price: 166 }], { currency: 'HUF', cat: 'shoes' }, () => null), 'currency 1.10.2 guard: without rates nothing is judged');
 }
 
 // 1.7.1: search (src/search.js): normalising, ranking, dedupe, the store pool, filters and the fan out
@@ -611,7 +666,7 @@ async function searchFanOut() {
   ok(seen3.length === 0, 'fan out: a new search cancels the old one, nothing more is reported');
 }
 
-asyncTests().then(() => searchFanOut()).catch(e => { fail++; console.log('FAIL [shopify client] threw ' + e.stack); }).then(() => ratesTests()).catch(e => { fail++; console.log('FAIL [rates] threw ' + e.stack); }).then(() => {
+asyncTests().then(() => currencyTests()).then(() => searchFanOut()).catch(e => { fail++; console.log('FAIL [shopify client] threw ' + e.stack); }).then(() => ratesTests()).catch(e => { fail++; console.log('FAIL [rates] threw ' + e.stack); }).then(() => {
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 });

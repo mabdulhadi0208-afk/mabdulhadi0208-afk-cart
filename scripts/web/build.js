@@ -64,7 +64,7 @@ const head = `<meta http-equiv="Content-Security-Policy" content="default-src 's
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Drop: shop every store, track every parcel</title>
   <meta name="description" content="${desc}">
-  <link rel="canonical" href="https://getlumen.info/drop/">
+  <link rel="canonical" href="https://drop.getlumen.info/">
   <link rel="icon" type="image/png" href="icon.png">
   <link rel="apple-touch-icon" href="icon.png">
   <meta name="theme-color" content="#14b884">
@@ -72,11 +72,11 @@ const head = `<meta http-equiv="Content-Security-Policy" content="default-src 's
   <meta property="og:type" content="website">
   <meta property="og:title" content="Drop: shop every store, track every parcel">
   <meta property="og:description" content="${desc}">
-  <meta property="og:url" content="https://getlumen.info/drop/">
-  <meta property="og:image" content="https://getlumen.info/drop/og.jpg">
+  <meta property="og:url" content="https://drop.getlumen.info/">
+  <meta property="og:image" content="https://drop.getlumen.info/og.jpg">
   <script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@graph': [
-    { '@type': 'WebSite', name: 'Drop', url: 'https://getlumen.info/drop/', description: 'Shop hundreds of stores in one place, save anything and watch its price, and track every parcel.' },
-    { '@type': 'SoftwareApplication', name: 'Drop', applicationCategory: 'ShoppingApplication', operatingSystem: 'macOS, Windows, Web', softwareVersion: version, url: 'https://getlumen.info/drop/', image: 'https://getlumen.info/drop/og.jpg', downloadUrl: 'https://github.com/mabdulhadi0208-afk/mabdulhadi0208-afk-cart/releases/latest', offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' } }] })}</script>
+    { '@type': 'WebSite', name: 'Drop', url: 'https://drop.getlumen.info/', description: 'Shop hundreds of stores in one place, save anything and watch its price, and track every parcel.' },
+    { '@type': 'SoftwareApplication', name: 'Drop', applicationCategory: 'ShoppingApplication', operatingSystem: 'macOS, Windows, Web', softwareVersion: version, url: 'https://drop.getlumen.info/', image: 'https://drop.getlumen.info/og.jpg', downloadUrl: 'https://github.com/mabdulhadi0208-afk/mabdulhadi0208-afk-cart/releases/latest', offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' } }] })}</script>
   <meta name="twitter:card" content="summary_large_image">`;
 html = html.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>\s*<meta name="viewport"[^>]*>\s*<title>Drop<\/title>/, head);
 html = html.replace('<link rel="stylesheet" href="app.css">', '<link rel="stylesheet" href="app.css">\n  <link rel="stylesheet" href="web.css">');
@@ -86,8 +86,10 @@ html = html.replace('  <script src="../taste.js"></script>\n', '');
 html = html.replace('  <script src="../search.js"></script>\n', '');
 html = html.replace('  <script src="../data.js"></script>\n', '');
 html = html.replace('<body>', '<body class="web">');
-// 1.10: every local script is asked for with the version (?v=), so a new release is never mixed with cached old files
-html = html.replace(/<script src="([\w.-]+\.js)"><\/script>/g, (m, f) => `<script src="${f}?v=${version}"></script>`);
+// 1.10.2: every script and stylesheet carries the version (GitHub Pages caches each file for 10 minutes, so a new
+// index.html must never run with an older shopify.js or app.js)
+html = html.replace(/<script src="([\w-]+\.js)"><\/script>/g, `<script src="$1?v=${version}"></script>`).replace(/<link rel="stylesheet" href="([\w-]+\.css)">/g, `<link rel="stylesheet" href="$1?v=${version}">`);
 if (!html.includes('shim.js') || !html.includes('canonical')) throw new Error('index.html did not take the web head');
+if (!html.includes('drop.getlumen.info') || html.includes('getlumen.info/drop/')) throw new Error('the web head must point at https://drop.getlumen.info/');
 fs.writeFileSync(path.join(out, 'index.html'), html);
 console.log(`built ${out}: ${logos.length} logos, Drop ${version}`);

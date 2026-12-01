@@ -13,8 +13,9 @@
   const setSaved = (l) => { ls.set('saved', l.slice(0, 1000)); emit('saved', l); return l; };
   const setOrders = (l) => { ls.set('orders', l); emit('orders', l.map(O.view)); return l; };
   // the cache: IndexedDB (big product lists), memory first
+  // 1.10.2: the cache's schema version is in the database name: products kept before 1.10.2 carry the wrong currency for
+  // some stores, so they are never read again and the old database is deleted
   const mem = new Map(); let dbp = null;
-  // 1.9.2.1: the store and product cache starts fresh (the old one held prices in the wrong currency)
   try { indexedDB.deleteDatabase('drop-web'); } catch {}
   const db = () => dbp || (dbp = new Promise((res) => { try { const r = indexedDB.open('drop-web-2', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => res(null); } catch { res(null); } }));
   const cache = {
@@ -41,7 +42,8 @@
       throw e;
     } finally { clearTimeout(tm); }
   }
-  const shop = SH.createClient({ fetchJSON, cache, storeOf: (d) => ST.byDomain(d), suggest: false });
+  // 1.10.2: a browser cannot read /cart.json (no CORS headers), so the currency is confirmed from one product's own .json
+  const shop = SH.createClient({ fetchJSON, cache, storeOf: (d) => ST.byDomain(d), suggest: false, probe: 'product', toUSD: (n, c) => window.DropCurrency.convert(n, c, 'USD', rates.get()) });
   const shopifyStore = (d) => { const s = ST.byDomain(d); return s && s.shopify ? s : undefined; };
   let webSearch = null;
   const open = (u) => { if (/^https?:\/\//i.test(String(u))) window.open(String(u), '_blank', 'noopener'); };
@@ -176,9 +178,11 @@
     function close() { d.classList.remove('on'); d.hidden = true; ls.set('popupSeen', true); }
   }
   window.dropWeb = { download, store: { ls, DEFAULTS, taste, emit, view: O.view } }; // store: for sync-web.js (Sign in with Google)
-  // the Download button (in the masthead since 1.6) goes to Drop's page on getlumen.info (what it does, and the Mac and Windows downloads)
+  // the Download button (in the masthead since 1.6) goes to Drop's page on getlumen.info (what it does, and the Mac and Windows downloads);
+  // 1.10.2: an absolute link, since the site lives at drop.getlumen.info
   const btn = document.createElement('a');
-  btn.id = 'web-dl'; btn.className = 'btn btn-solid small web-dl'; btn.href = '/#get-drop'; btn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/></svg>Download';
+  btn.id = 'web-dl'; btn.className = 'btn btn-solid small web-dl'; btn.href = 'https://getlumen.info/#get-drop';
+  btn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/></svg>Download';
   (document.getElementById('top-r') || document.body).appendChild(btn); // 1.6: in the masthead, on the right
 
   // 1.7.3 (audit D-08): never on a phone, where there is nothing to download

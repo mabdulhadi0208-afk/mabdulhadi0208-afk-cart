@@ -462,7 +462,16 @@ async function rememberFavicon(host, url) {
 // ---------------------------------------------------------------- Shopify stores, natively (src/shopify.js)
 // Their public JSON is fetched through the shop session (so it looks like the store's own visitor), with a timeout,
 // and kept on disk (userData/shopify) with a TTL per kind; closed, password-protected and busy stores rest a while.
-const shopDir = () => { const d = path.join(app.getPath('userData'), 'shopify'); try { fs.mkdirSync(d, { recursive: true }); } catch {} return d; };
+// 1.10.2: the cache's schema version. Products cached before 1.10.2 carry the wrong currency for some stores (meta.json's
+// base currency), so a new version starts the cache fresh and removes the old folder once.
+const SHOP_CACHE_V = 3;
+let shopDirMade = '';
+const shopDir = () => {
+  if (shopDirMade) return shopDirMade;
+  const d = path.join(app.getPath('userData'), 'shopify-v' + SHOP_CACHE_V); try { fs.mkdirSync(d, { recursive: true }); } catch {}
+  fs.promises.rm(path.join(app.getPath('userData'), 'shopify'), { recursive: true, force: true }).catch(() => {});
+  return (shopDirMade = d);
+};
 const shopMem = new Map();
 // cache keys carry the fake-server base when tests point Drop at one, so test data and real store data never mix
 const shopKey = (k) => (process.env.DROP_SHOPIFY_BASE ? process.env.DROP_SHOPIFY_BASE + '|' : '') + k;
@@ -484,7 +493,8 @@ async function shopFetchJSON(url, ms = 9000) {
 }
 // tests and screenshots point every store at a local fake Shopify server
 const shopRewrite = (url) => { const b = process.env.DROP_SHOPIFY_BASE; if (!b) return url; const u = new URL(url); return b + '/' + u.hostname + u.pathname + u.search; };
-const shop = SH.createClient({ fetchJSON: shopFetchJSON, cache: shopCache, storeOf: (d) => ST.byDomain(d) });
+// 1.10.2: the store's currency is confirmed with /cart.json, and prices that make no sense in dollars are re-checked (shopify.js)
+const shop = SH.createClient({ fetchJSON: shopFetchJSON, cache: shopCache, storeOf: (d) => ST.byDomain(d), probe: 'cart', toUSD: (n, c) => CU.convert(n, c, 'USD', rates.get()) });
 const shopifyStore = (d) => { const s = ST.byDomain(d); return s && s.shopify ? s : undefined; };
 const today = () => new Date().toISOString().slice(0, 10);
 
