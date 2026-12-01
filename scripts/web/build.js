@@ -60,7 +60,7 @@ fs.writeFileSync(path.join(out, 'lib.js'), lib);
 // the page: the app's index.html with the web's head, its own scripts and a CSP that lets it reach the stores
 let html = fs.readFileSync(path.join(root, 'src/ui/index.html'), 'utf8');
 const desc = 'Drop on the web: shop hundreds of stores in one place, save anything and watch its price, and track every parcel. No account, nothing to install.';
-const head = `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'${webClient ? ' https://accounts.google.com' : ''}; connect-src https:; frame-src ${webClient ? 'https://accounts.google.com' : "'none'"}; object-src 'none'">
+const head = `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'${webClient ? ' https://accounts.google.com' : ''}; connect-src 'self' https:; frame-src ${webClient ? 'https://accounts.google.com' : "'none'"}; object-src 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Drop: shop every store, track every parcel</title>
   <meta name="description" content="${desc}">

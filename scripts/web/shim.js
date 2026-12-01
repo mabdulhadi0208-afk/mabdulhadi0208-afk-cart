@@ -84,9 +84,7 @@
   // 1.10: the big directory (src/stores-more.txt) comes in chunks (more/<n>.txt, written by build.js) once the page has
   // painted, one at a time, into the same store list; the Stores screen is told when each one lands
   setTimeout(async () => {
-    for (let i = 0; i < (window.DROP_MORE || 0); i++) {
-      try { const r = await fetch(`more/${i}.txt`, { credentials: 'omit' }); if (r.ok && ST.addMore(await r.text())) emit('stores', ST.STORES.length); } catch {}
-    }
+    await ST.load({ chunks: window.DROP_MORE || 0, onChunk: (n) => emit('stores', n), fetchText: async (i) => { const r = await fetch(`more/${i}.txt`, { credentials: 'omit' }); return r.ok ? r.text() : ''; } });
     // the search indexes over the whole directory, built once while the page is idle, so the first search is quick
     const warm = () => { try { window.DropSearch.pickStores(ST.STORES, 'warm', { n: 1 }); } catch {} };
     if (window.requestIdleCallback) requestIdleCallback(warm, { timeout: 5000 }); else setTimeout(warm, 500);

@@ -185,6 +185,7 @@ T('store directory', () => {
   ok(S.every(s => Object.keys(s).every(k => ['name', 'domain', 'cat', 'countries', 'search', 'shopify', 'mono'].includes(k))), 'no stray fields');
   const pm = ST.parseMore('Some Shop|someshop.example|fashion|US,CA\n# a note\nBad|bad.example|nope|US\n\nNo Countries|nocountries.example|home|');
   ok(pm.length === 2 && pm[0].shopify === true && pm[0].mono === true && pm[0].search === '/search?q={q}' && pm[0].countries.join() === 'US,CA' && pm[1].countries[0] === 'WW', 'stores-more.txt lines read as Shopify stores with a runtime monogram (bad categories skipped)');
+  ok(typeof ST.load === 'function' && ST.load() === ST.load(), 'one loader for the whole directory (stores.load), asked once');
   ok(S.filter(s => s.mono).every(s => s.shopify && s.search === '/search?q={q}'), `${S.filter(s => s.mono).length} stores from stores-more.txt, all Shopify`);
   const dom = new Map(); let dup = [];
   for (const s of S) { if (dom.has(s.domain)) dup.push(s.domain); dom.set(s.domain, s); }

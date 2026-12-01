@@ -36,7 +36,7 @@ exec('import re\n' + '\n'.join(l for l in _post.split('\n') if re.match(r'^(GAMB
 BAD, NOT_SHOP, GAMB, NONRETAIL, BADPROD = _ns['BAD'], _ns['NOT_SHOP'], _ns['GAMB'], _ns['NONRETAIL'], _ns['BADPROD']
 category, asc, norm, CUR, GENERIC, LEGAL = _ns['category'], _ns['ascii'], _ns['norm'], _ns['CUR'], _ns['GENERIC'], _ns['LEGAL']
 TESTY = re.compile(r'\b(test|testing|tester|dev|develop\w*|staging|stage|sandbox|demo|sample|example|dummy|my store|my shop|my first store|untitled|template|theme|playground|practice|trial|copy of|clone|preview|lorem|ipsum|asdf|qwerty|zzz|xxx)\b', re.I)
-EXTRA_BAD = re.compile(r'\b(vape\w*|smok\w*|kratom|delta ?[89]|thc\w*|cbd|hemp|420|stoned|dispensary|ammo\w*|guns?|firearms?|knives? for self|brass knuckles|adult|sexy|sex|xxx|nsfw|lingerie for|erotic\w*|escort\w*|casino|bet\w*|slot\w*|gambl\w*|lottery|replica|counterfeit|fake (bags|watches)|steroid\w*|peptide\w*|sarms|nootropic\w*|psychedelic\w*|shroom\w*|mushroom (gummies|chocolate)|nicotine|tobacco|cigar\w*|hookah|shisha|bong\w*|grinders? for)\b', re.I)
+EXTRA_BAD = re.compile(r'\b(vape\w*|vaping|smoke ?shop|smoking (pipes?|accessories|supplies)|smokeless tobacco|kratom|delta ?[89]|thc\w*|cbd|420|stoned|dispensary|ammo|ammunition|(?<!glue )(?<!nerf )(?<!heat )(?<!spray )(?<!water )(?<!massage )(?<!paint )(?<!caulk )(?<!grease )(?<!foam )(?<!bubble )(?<!toy )guns?|firearms?|brass knuckles|sex|sexy|xxx|nsfw|erotic\w*|escort\w*|casino\w*|betting|sportsbook|slots? (online|gacor|machines?)|gambl\w*|lottery|counterfeit|fake (bags|watches)|steroids?|research peptides?|peptides? for sale|sarms|nootropic\w*|psychedelic\w*|magic mushrooms?|shrooms|mushroom (gummies|chocolates?)|nicotine|tobacco|cigars?|cigarettes?|hookah|shisha|bongs?)\b', re.I)
 
 
 def arg(name, default=None, cast=str):
@@ -255,8 +255,12 @@ def verdict(r, CODES):
     if len(re.sub(r'[^A-Za-z]', '', name)) < 2 or len(name) < len(raw.strip()) * 0.5:
         lab = host.split('.')[0] if not host.startswith(('shop.', 'store.', 'www.')) else host.split('.')[1]
         name = ' '.join(w.capitalize() for w in lab.split('-') if w)
+    if name.islower() and ' ' not in name and len(name) > 3: name = name[0].upper() + name[1:]
     if name.isupper() and len(name) > 5: name = ' '.join(w.capitalize() if len(w) > 3 else w for w in name.split())
-    name = LEGAL.sub('', re.sub(r'\s+', ' ', name.replace('|', ' '))).strip(' -.,:\'"()')
+    name = LEGAL.sub('', re.sub(r'\s+', ' ', name.replace('|', ' '))).strip(' -.,:\'"')
+    name = re.sub(r'\s*\(\s*\)', ' ', name)  # empty brackets left by another script
+    name = re.sub(r'\s*[\(\[][^\)\]]*[\)\]]?\s*$', '', name).strip(' -.,:')  # "(MI)", "(.com)" or a cut-off "(MI" at the end
+    name = re.sub(r'\s+', ' ', name).strip()
     real = [p for p in ps if p['p'] > 0 and p['i']]
     if len(real) < 3: return None, 'fewer than 3 real products with prices and pictures'
     if not own: return None, 'no domain of its own (myshopify.com only)'

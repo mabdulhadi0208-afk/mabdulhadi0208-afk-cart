@@ -16102,6 +16102,18 @@ function index() { if (IDX && IDX.n === STORES.length) return IDX; IDX = { n: ST
 const byDomain = (d) => index().d.get(d) || null;
 const byBase = (b) => index().b.get(String(b || '').replace(/\/$/, '')) || null;
 function addMore(text) { const l = parseMore(text); for (const st of l) STORES.push(st); MORE += l.length; return l.length; }
+// the one loader for the whole directory, for the app and the web: load() resolves with the full STORES list. In the
+// app the file is already read (below); on the web, load({ fetchText: (i) => text of chunk i, chunks, onChunk }) adds
+// the chunks one at a time, calling onChunk(total) after each. Asked twice, it answers the same promise.
+let LOADED = null;
+function load({ fetchText = null, chunks = 0, onChunk = null } = {}) {
+  if (LOADED) return LOADED;
+  LOADED = (async () => {
+    if (fetchText) for (let i = 0; i < chunks; i++) { try { if (addMore(await fetchText(i)) && onChunk) onChunk(STORES.length); } catch {} }
+    return STORES;
+  })();
+  return LOADED;
+}
 try { addMore(require('fs').readFileSync(require('path').join(__dirname, 'stores-more.txt'), 'utf8')); } catch {}
 
 // the host part of a directory domain ("etsy.com/c/craft" -> "etsy.com")
@@ -16163,4 +16175,4 @@ function find(q, { cat = '', country = '' } = {}) {
   return list.map(s => [score(s), s]).filter(x => x[0] < 9).sort((a, b) => a[0] - b[0] || a[1].name.localeCompare(b[1].name)).map(x => x[1]);
 }
 
-module.exports = { STORES, parseMore, addMore, byDomain, byBase, more: () => MORE, CATEGORIES, COUNTRIES, CAT_IDS, ENGINES, hostOf, homeURL, searchURL, webSearchURL, productSearchURL, anyStoreURL, findByHost, find };
+module.exports = { STORES, load, parseMore, addMore, byDomain, byBase, more: () => MORE, CATEGORIES, COUNTRIES, CAT_IDS, ENGINES, hostOf, homeURL, searchURL, webSearchURL, productSearchURL, anyStoreURL, findByHost, find };
