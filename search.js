@@ -395,5 +395,80 @@
     for (const p of items) { if (p.cat) cats[p.cat] = (cats[p.cat] || 0) + 1; const d = p.domain; if (d) { stores[d] = stores[d] || { domain: d, name: p.store || d, n: 0 }; stores[d].n++; } }
     return { cats: Object.entries(cats).sort((a, b) => b[1] - a[1]), stores: Object.values(stores).sort((a, b) => b.n - a.n), sale: items.filter(onSale).length, stock: items.filter(p => p.available !== false).length };
   }
-  return { norm, stem, terms, near, score, full, dedupe, rank, catsFor, BRANDS, brandsIn, learn, stockists, pickStores, plan, queriesFor, askEach, fanOut, enoughOf, suggest, apply, priceBands, facets, onSale, dropPct, KIND_CAT };
+  // ---------------------------------------------------------------- 1.10.3: stores by name
+  // (the owner: "when you search stores like this, add the store and more stuff like prodirect for suggestions"). Every
+  // store in the directory is found by its own name, typed any way: punctuation, spaces, accents and case do not count
+  // ("prodirect", "pro direct", "Pro:Direct" all find Pro:Direct Sport), nor does the domain's ending (prodirectsport
+  // finds prodirectsport.com); a name word finds it too ("jd" finds JD Sports), and a long name allows one typo. The
+  // same brand in several countries (Zalando DE, Zalando FR) shows once, the person's country first. The index is a
+  // flat array of keys made once per store (lazily, and topped up as directory chunks arrive); a lookup is one pass
+  // over it with string compares, a few milliseconds for 33,000 stores.
+  const compact = (s) => norm(s).replace(/ /g, '');
+  const TLDS = new Set(['com', 'net', 'org', 'co', 'shop', 'store', 'online', 'io', 'uk', 'us', 'de', 'fr', 'it', 'es', 'nl', 'be', 'at', 'ch', 'se', 'dk', 'no', 'fi', 'pl', 'cz', 'sk', 'hu', 'ro', 'pt', 'ie', 'gr', 'ca', 'au', 'nz', 'jp', 'kr', 'cn', 'hk', 'tw', 'sg', 'my', 'in', 'ae', 'sa', 'za', 'br', 'mx', 'ar', 'cl', 'ru', 'ua', 'tr', 'il', 'eu', 'global', 'world', 'ltd', 'inc', 'shopping', 'boutique', 'fashion', 'clothing', 'store', 'gr', 'lt', 'lv', 'ee', 'si', 'hr', 'bg', 'rs', 'is', 'lu', 'ph', 'id', 'th', 'vn', 'pe', 'co']);
+  function domainKey(d) {
+    const host = String(d || '').toLowerCase().replace(/^https?:\/\//, '').split('/')[0].replace(/^(www|shop|store|en|us|uk|eu)\./, '');
+    const parts = host.split('.'); while (parts.length > 1 && TLDS.has(parts[parts.length - 1])) parts.pop();
+    return parts.join('').replace(/[^a-z0-9]/g, '');
+  }
+  function storeIndex(prev) {
+    const I = prev || { n: 0, keys: [] };
+    return { add(stores) { for (let i = I.n; i < stores.length; i++) { const s = stores[i]; const words = norm(s.name).split(' ').filter(Boolean); I.keys.push({ s, name: words.join(''), dom: domainKey(s.domain), words }); } I.n = stores.length; return I; }, I };
+  }
+  // the score of one store for a query (compact form qc, words qw); 0 = no match
+  function storeScore(k, qc, qw, pfx) {
+    if (k.name === qc) return 100;
+    if (k.dom === qc) return 96;
+    if (qc.length >= 2 && k.name.startsWith(qc)) return 84 - Math.min(20, (k.name.length - qc.length) / 2);
+    if (qc.length >= 3 && k.dom.startsWith(qc)) return 78 - Math.min(20, (k.dom.length - qc.length) / 2);
+    if (qw.length === 1 && k.words.includes(qc)) return 70 - Math.min(10, k.words.length);
+    if (qw.length > 1 && k.words.length >= qw.length && qw.every(w => k.words.some(x => x === w || (w.length >= 3 && x.startsWith(w))))) return 66;
+    if (qc.length >= 4 && k.name.includes(qc)) return 52;
+    if (qc.length >= 4 && k.dom.includes(qc)) return 48;
+    if (qc.length >= 5 && (near(k.name, qc) || near(k.dom, qc))) return 44;
+    if (k.name.length >= 5 && qc.startsWith(k.name)) return 40;
+    // "prodirect boots": the first words name the store (its name or domain starts with them), the rest is a product
+    for (let m = pfx.length - 1; m >= 1; m--) { const p = pfx[m]; if (p.length >= 4 && (k.name.startsWith(p) || k.dom.startsWith(p))) return 30 + m; }
+    return 0;
+  }
+  // { stores: [{ store, score, alts }], best } ; o.country: the person's country (ISO), o.n: how many
+  function matchStores(index, q, o = {}) {
+    const qc = compact(q), qw = norm(q).split(' ').filter(Boolean);
+    if (qc.length < 2) return [];
+    const country = String(o.country || '').toUpperCase(), groups = new Map();
+    const pfx = qw.map((_, m) => qw.slice(0, m).join('')); // pfx[m]: the first m words, run together
+    for (const k of index.keys) {
+      let sc = storeScore(k, qc, qw, pfx); if (!sc) continue;
+      const s = k.s;
+      sc += (s.shopify ? 2 : 0) + (!s.mono ? 3 : 0) + (country && (s.countries || []).includes(country) ? 4 : 0);
+      const g = k.dom || k.name, was = groups.get(g); // one brand: zalando.de, zalando.fr and zalando.co.uk are one group
+      if (!was) groups.set(g, { store: s, score: sc, alts: 0 });
+      else { was.alts++; if (sc > was.score) { was.store = s; was.score = sc; } }
+    }
+    return [...groups.values()].sort((a, b) => b.score - a.score || a.store.name.length - b.store.name.length).slice(0, o.n || 6);
+  }
+  // stores like this one: the same category, sharing a country, the ones Drop can show first, never the same brand
+  function similarStores(stores, s, o = {}) {
+    if (!s) return [];
+    const cc = new Set((s.countries || []).filter(c => c !== 'WW')), name = compact(s.name), n = o.n || 8, out = [];
+    const score = (x) => (x.shopify ? 4 : 0) + (!x.mono ? 3 : 0) + ((x.countries || []).some(c => cc.has(c)) ? 2 : 0) + ((x.countries || []).includes('WW') ? 1 : 0);
+    const pool = [];
+    for (const x of stores) if (x.cat === s.cat && x.domain !== s.domain && compact(x.name) !== name) pool.push(x);
+    pool.sort((a, b) => score(b) - score(a));
+    const seen = new Set();
+    for (const x of pool) { const k = compact(x.name); if (seen.has(k)) continue; seen.add(k); out.push(x); if (out.length >= n) break; }
+    return out;
+  }
+  // the closest store names when nothing matched (a few letters off): suggestions, never an empty page
+  function closestStores(index, q, n = 5) {
+    const qc = compact(q); if (qc.length < 3) return [];
+    const dist = (a, b) => { if (Math.abs(a.length - b.length) > 3) return 9; const m = a.length, k = b.length; let prev = Array.from({ length: k + 1 }, (_, j) => j); for (let i = 1; i <= m; i++) { const cur = [i]; for (let j = 1; j <= k; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = cur; } return prev[k]; };
+    const out = [];
+    const L = qc.length + 1;
+    for (const k of index.keys) { if (k.name[0] !== qc[0] && k.dom[0] !== qc[0]) continue; const d = Math.min(dist(k.name, qc), dist(k.dom, qc), dist(k.name.slice(0, L), qc), dist(k.dom.slice(0, L), qc)); if (d <= Math.max(2, Math.floor(qc.length / 4))) out.push([d, k.s]); }
+    out.sort((a, b) => a[0] - b[0] || (b[1].mono ? 0 : 1) - (a[1].mono ? 0 : 1));
+    const seen = new Set(), res = []; for (const [, s] of out) { const c = compact(s.name); if (seen.has(c)) continue; seen.add(c); res.push(s); if (res.length >= n) break; }
+    return res;
+  }
+
+  return { norm, stem, terms, near, compact, domainKey, storeIndex, matchStores, similarStores, closestStores, score, full, dedupe, rank, catsFor, BRANDS, brandsIn, learn, stockists, pickStores, plan, queriesFor, askEach, fanOut, enoughOf, suggest, apply, priceBands, facets, onSale, dropPct, KIND_CAT };
 });

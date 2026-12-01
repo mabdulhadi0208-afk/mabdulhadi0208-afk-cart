@@ -137,6 +137,7 @@
     importData: () => new Promise((res, rej) => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.json,application/json'; i.onchange = async () => { try { const f = i.files && i.files[0]; if (!f) return res(null); const j = JSON.parse(await f.text()); const m = window.DropData.merge({ saved: saved(), orders: orders(), favorites: favs() }, j); setSaved(m.saved); setOrders(m.orders); ls.set('favorites', m.favorites); res(m.added); } catch (e) { rej(e); } }; i.click(); }),
     tasteState: async () => { const P = taste.profile(); return { on: !!sets().personalise, events: taste.events().length, kinds: TA.top(P.kinds, 5), top: TA.topKind(P) }; },
     shopStore: async (domain, page = 1) => { if (!shopifyStore(domain)) throw new Error('Not a Shopify store'); const items = await shop.products(domain, Math.max(1, page | 0), 30); return { items: items || [], more: !!(items && items.length >= 30), failed: !items }; },
+    shopBest: async (domain) => { if (!shopifyStore(domain)) return { items: [], count: 0 }; const [items, m] = await Promise.all([shop.bestSellers(domain, 12), shop.meta(domain).catch(() => ({}))]); return { items: items || [], count: (m && m.count) || 0 }; }, // 1.10.3
     shopProduct: async (domain, handle) => (shopifyStore(domain) ? shop.product(domain, String(handle || '')) : null),
     shopSearch: async (q, domain) => { q = String(q || '').trim().slice(0, 80); if (!q) return []; if (domain) return shopifyStore(domain) ? shop.storeSearch(domain, q) : []; return shop.search(q, SH.searchOrder(ST.STORES, favs(), 8), 4); },
     // 1.7.1: search many stores at once, the same way as the app (src/search.js); each store's answer is emitted as it
@@ -178,9 +179,10 @@
     function close() { d.classList.remove('on'); d.hidden = true; ls.set('popupSeen', true); }
   }
   window.dropWeb = { download, store: { ls, DEFAULTS, taste, emit, view: O.view } }; // store: for sync-web.js (Sign in with Google)
-  // the Download button (in the masthead since 1.6) goes to Drop's page on getlumen.info (what it does, and the Mac and Windows downloads)
+  // the Download button (in the masthead since 1.6) goes to Drop's page on getlumen.info (what it does, and the Mac and Windows downloads);
+  // 1.10.2: an absolute link, since the site lives at drop.getlumen.info
   const btn = document.createElement('a');
-  btn.id = 'web-dl'; btn.className = 'btn btn-solid small web-dl'; btn.href = 'https://getlumen.info/#get-drop'; // 1.10.2: the site lives at drop.getlumen.info, so the link is absolute
+  btn.id = 'web-dl'; btn.className = 'btn btn-solid small web-dl'; btn.href = 'https://getlumen.info/#get-drop';
   btn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/></svg>Download';
   (document.getElementById('top-r') || document.body).appendChild(btn); // 1.6: in the masthead, on the right
 
