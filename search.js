@@ -68,6 +68,8 @@
       if (f >= 0) { s += 3; matched++; strong++; pos.push(f); continue; }
       if (where(type, w) >= 0) { s += 2.5; matched++; continue; }
       if (where(tags, w) >= 0) { s += 1.5; matched++; continue; }
+      // 1.10.1: the store's name written as one word ("prodirect" for Pro:Direct Sport) finds everything it sells
+      if (w.length >= 5 && !hasDigit(w) && store.length >= 2 && (store[0] + store[1] === w || store.slice(0, 3).join('') === w)) { s += 3.5; matched++; strong++; continue; }
       if (where(store, w) >= 0) { s += 1; matched++; continue; }
       if (hasDigit(w)) numMiss++;
     }
@@ -214,6 +216,20 @@
         out.push({ name: k, words: words.slice(i, i + len), cats: known ? known.split(' ') : [st.cat], domain: st ? st.domain : '', shopify: !!(st && st.shopify) });
       }
     }
+    // 1.10.1: a store's name typed as one word ("prodirect" for Pro:Direct Sport, "newbalance"): the first two or more
+    // words of its name run together, best known store first
+    words.forEach((w, i) => {
+      if (used[i] || w.length < 5 || hasDigit(w) || GENERIC.has(w)) return;
+      let best = -1;
+      for (const [k, l] of ix) {
+        const si = l[0]; if (best >= 0 && si >= best) continue;
+        const kw = k.split(' '); if (kw.length < 2) continue;
+        let acc = ''; for (let j = 0; j < kw.length && acc.length < w.length; j++) { acc += kw[j]; if (j >= 1 && acc === w) { best = si; break; } }
+      }
+      if (best < 0) return;
+      const st = stores[best]; used[i] = true;
+      out.push({ name: w, words: [w], cats: [st.cat], domain: st.domain, shopify: !!st.shopify });
+    });
     return { brands: out, rest: words.filter((w, i) => !used[i]).join(' ') };
   }
   // the stores that stocked a brand before: learn(mem, items) remembers which stores answered with products of which
@@ -268,7 +284,7 @@
     const cand = new Set();
     const addD = (d) => { const i = ix.byDomain.get(d); if (i != null) cand.add(i); };
     own.forEach(addD); fav.forEach(addD); Object.keys(stock).forEach(addD);
-    const named = new Set(); for (const w of T) for (const i of ix.byTok.get(w) || []) { named.add(i); cand.add(i); }
+    const named = new Set(); for (const w of T) if (!GENERIC.has(w)) for (const i of ix.byTok.get(w) || []) { named.add(i); cand.add(i); }
     for (const c of [...want, ...tasteCats]) for (const i of ix.byCat[c] || []) cand.add(i);
     for (const i of ix.sh) { if (i >= KNOWN) break; cand.add(i); }
     for (const i of ix.sh) { if (cand.size >= n) break; cand.add(i); }
@@ -278,7 +294,7 @@
       let s = 0;
       if (own.has(st.domain)) s += 1000;
       if (stock[st.domain]) s += Math.min(80, 25 + 10 * stock[st.domain]);
-      if (named.has(i)) s += 40;
+      if (named.has(i)) s += 20; // a store named for the words, a little (1.10: there are many small shops called anything)
       if (fav.has(st.domain)) s += 60;
       const ci = want.indexOf(st.cat); if (ci >= 0) s += Math.max(20, 45 - 8 * ci);
       if (tasteCats.includes(st.cat)) s += 12;
@@ -295,8 +311,11 @@
   }
   // what to ask one store, in turn until one answers with something: the whole query, then without the brand words
   // ("mind 001": a store's own search may not know the brand). The brand's own store is asked without them first.
+  // '*' means the store's newest products (the caller's ask answers it with its product list).
   function queriesFor(P, domain) {
     const own = (P.brands || []).some(b => b.domain === domain), r = P.rest && P.rest !== norm(P.q) ? P.rest : '';
+    // the query is only the store's own name: its newest products ('*'), then its own search for the name
+    if (own && !r) return ['*', P.q];
     return [...new Set((own ? [r, P.q] : [P.q, r]).filter(Boolean))];
   }
   async function askEach(ask, domain, qs) {
