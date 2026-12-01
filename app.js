@@ -1625,12 +1625,12 @@
     S.rates = G.rates ? await G.rates().catch(() => null) : null;
     badges(); render();
     // 1.10, the web: the big directory arrives in chunks after the first paint; the Stores screen and logos catch up
-    if (G.onStores) G.onStores(() => { S.mono = null; if (S.view === 'stores') { lastKey = ''; render(); } });
+    if (G.onStores) G.onStores(() => { S.mono = null; badges(); if (S.view === 'stores') { lastKey = ''; render(); } });
     // the app: the big directory comes as one string after the first paint, read here into the same list
     if (G.storesMore) setTimeout(() => G.storesMore().then(t => {
       let n = 0;
       for (const line of String(t || '').split('\n')) { const [name, domain, cat, cc] = line.split('|'); if (!name || !domain || !cat || line[0] === '#') continue; S.stores.push({ name, domain, cat, countries: cc ? cc.split(',') : ['WW'], search: '/search?q={q}', shopify: true, mono: true }); n++; }
-      if (n) { S.mono = null; if (S.view === 'stores') { lastKey = ''; render(); } }
+      if (n) { S.mono = null; badges(); if (S.view === 'stores') { lastKey = ''; render(); } }
     }).catch(() => {}), 300);
     G.updState().then(renderUpd).catch(() => {});
     G.ready();
