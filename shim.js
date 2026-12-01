@@ -180,7 +180,8 @@
   window.dropWeb = { download, store: { ls, DEFAULTS, taste, emit, view: O.view } }; // store: for sync-web.js (Sign in with Google)
   // the Download button (in the masthead since 1.6) goes to Drop's page on getlumen.info (what it does, and the Mac and Windows downloads)
   const btn = document.createElement('a');
-  btn.id = 'web-dl'; btn.className = 'btn btn-solid small web-dl'; btn.href = 'https://getlumen.info/#get-drop'; // 1.10.2: the site lives at drop.getlumen.info, so the link is absolute btn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/></svg>Download';
+  btn.id = 'web-dl'; btn.className = 'btn btn-solid small web-dl'; btn.href = 'https://getlumen.info/#get-drop'; // 1.10.2: the site lives at drop.getlumen.info, so the link is absolute
+  btn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/></svg>Download';
   (document.getElementById('top-r') || document.body).appendChild(btn); // 1.6: in the masthead, on the right
 
   // 1.7.3 (audit D-08): never on a phone, where there is nothing to download
