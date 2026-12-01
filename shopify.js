@@ -170,9 +170,33 @@
     return [...new Set([...fav, ...interleave(Object.values(by))])].slice(0, Math.max(n, fav.length));
   }
 
+  // ---------------------------------------------------------------- 1.10.2: the store's currency
+  // meta.json's domain is the shop's primary domain; a store asked at another host may be a Shopify Markets domain
+  const bare = (h) => String(h || '').toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/^www\./, '');
+  const marketDomain = (primary, domain) => !!primary && bare(primary) !== bare(hostOf(baseOf(domain)));
+  // the money_format's symbol, when meta.json names no currency ("{{amount}} Ft" -> HUF); a bare $ or kr says too little
+  const FORMAT_CUR = [[/Ft\b/, 'HUF'], [/€|&euro;/, 'EUR'], [/£|&pound;/, 'GBP'], [/zł/, 'PLN'], [/Kč/, 'CZK'], [/₹|Rs\.?/, 'INR'], [/¥|円/, 'JPY'], [/₩/, 'KRW'], [/₺/, 'TRY'], [/R\$/, 'BRL'], [/A\$|AU\$/, 'AUD'], [/C\$|CA\$/, 'CAD'], [/NZ\$/, 'NZD'], [/CHF/, 'CHF'], [/lei\b/, 'RON'], [/₱/, 'PHP'], [/₫/, 'VND'], [/R\s?\{\{/, 'ZAR']];
+  // a country domain's currency, only for a Markets domain (never for the shop's own primary domain)
+  const TLD_CUR = { sk: 'EUR', de: 'EUR', fr: 'EUR', it: 'EUR', es: 'EUR', nl: 'EUR', be: 'EUR', at: 'EUR', ie: 'EUR', fi: 'EUR', pt: 'EUR', gr: 'EUR', si: 'EUR', ee: 'EUR', lv: 'EUR', lt: 'EUR', lu: 'EUR', hr: 'EUR', mt: 'EUR', cy: 'EUR', eu: 'EUR', uk: 'GBP', hu: 'HUF', cz: 'CZK', pl: 'PLN', ro: 'RON', bg: 'BGN', se: 'SEK', dk: 'DKK', no: 'NOK', ch: 'CHF', ca: 'CAD', au: 'AUD', nz: 'NZD', jp: 'JPY', in: 'INR', sg: 'SGD', hk: 'HKD', ae: 'AED', za: 'ZAR', mx: 'MXN', br: 'BRL', kr: 'KRW', tr: 'TRY', il: 'ILS' };
+  function curOfFormat(f) { f = String(f || '').replace(/<[^>]+>/g, ''); for (const [re, c] of FORMAT_CUR) if (re.test(f)) return c; return ''; }
+  // prices that cannot be right in that currency: the store's median under $1 or over $50,000, or clothes and shoes
+  // under $2 (HUF 166 is $0.45; EUR 166 is a real pair of slides)
+  const CHEAP_IS_ODD = new Set(['fashion', 'shoes', 'sport', 'dept']);
+  function plausible(list, ctx, toUSD) {
+    const ps = list.map(p => Number(p.price)).filter(n => Number.isFinite(n) && n > 0).sort((a, b) => a - b);
+    if (!ps.length) return true;
+    const med = toUSD(ps[Math.floor(ps.length / 2)], ctx.currency);
+    if (med == null || !Number.isFinite(med)) return true; // no rates: nothing to judge by
+    if (med < 1 || med > 50000) return false;
+    if (CHEAP_IS_ODD.has(ctx.cat) && med < 2) return false;
+    return true;
+  }
+
   // ---------------------------------------------------------------- the client
   // fetchJSON(url, ms) -> { status, json } (json null when the answer is not JSON); cache: { get(k) -> {t, v} | null, set(k, v) }
-  function createClient({ fetchJSON, cache, now = () => Date.now(), storeOf = () => null, suggest = true }) {
+  // 1.10.2: probe: how the checkout currency is confirmed ('cart': /cart.json, the app; 'product': a product's own .json
+  // with price_currency, the web, where /cart.json sends no CORS headers); toUSD(amount, cur): the sanity guard's rates
+  function createClient({ fetchJSON, cache, now = () => Date.now(), storeOf = () => null, suggest = true, probe = 'cart', toUSD = null }) {
     const inflight = new Map();
     const memo = (k, fn) => { if (inflight.has(k)) return inflight.get(k); const p = Promise.resolve().then(fn).finally(() => inflight.delete(k)); inflight.set(k, p); return p; };
     const fresh = (e, ttl) => e && e.t != null && now() - e.t < ttl;
@@ -190,6 +214,15 @@
     async function isDead(domain) { const e = await cache.get('dead:' + domain); return !!(e && now() - e.t < (e.v === 429 ? TTL.busy : TTL.dead)); }
     const markDead = (domain, status) => cache.set('dead:' + domain, status || 0);
     const ctxOf = async (domain) => { const s = storeOf(domain) || {}; return { domain, base: baseOf(domain), store: s.name || hostOf(domain), cat: s.cat || '', currency: await meta(domain).then(m => m.currency).catch(() => '') }; };
+    // 1.10.2: the sanity guard: a list whose prices make no sense in dollars is re-checked, then shown without conversion
+    async function guard(domain, list, ctx) {
+      if (!list || !list.length || !toUSD || !ctx.currency || ctx.currency === 'XXX') return list;
+      if (plausible(list, ctx, toUSD)) return list;
+      const cur = await confirmCurrency(domain, list[0] && list[0].handle).catch(() => '');
+      const fix = (c) => list.map(p => ({ ...p, currency: c }));
+      if (cur && cur !== ctx.currency) { const l2 = fix(cur); if (plausible(l2, { ...ctx, currency: cur }, toUSD)) { await cache.set(METAK + domain, { ...((await cache.get(METAK + domain)) || {}).v, currency: cur, how: 'guard' }); return l2; } }
+      return fix('XXX');
+    }
     // keepAlive: a 404 on this path says nothing about the store (1.7.1: a store with search/suggest.json turned off)
     async function get(domain, path, ms = 9000, keepAlive = false) {
       if (await isDead(domain)) return null;
@@ -201,54 +234,72 @@
       if ([401, 402, 403, 404, 410, 423, 429].includes(r.status) || (r.status === 200 && !r.json)) await markDead(domain, r.status);
       return r.status >= 500 || r.status === 0 ? undefined : null;
     }
-    // meta.json gives the shop's base currency, but a Shopify Markets domain (onsize.sk next to onsize.eu) prices its
-    // products.json in its own market's currency. When this domain is not the shop's primary domain and its country
-    // ending names a currency, that currency is the one the prices are in.
-    const TLD_CUR = { at: 'EUR', be: 'EUR', cy: 'EUR', de: 'EUR', ee: 'EUR', es: 'EUR', fi: 'EUR', fr: 'EUR', gr: 'EUR', ie: 'EUR', it: 'EUR', lt: 'EUR', lu: 'EUR', lv: 'EUR', mt: 'EUR', nl: 'EUR', pt: 'EUR', sk: 'EUR', si: 'EUR', hr: 'EUR',
-      uk: 'GBP', ch: 'CHF', se: 'SEK', dk: 'DKK', no: 'NOK', pl: 'PLN', cz: 'CZK', hu: 'HUF', ro: 'RON', bg: 'BGN', ca: 'CAD', au: 'AUD', nz: 'NZD', jp: 'JPY', in: 'INR', sg: 'SGD', hk: 'HKD', ae: 'AED', sa: 'SAR', za: 'ZAR', mx: 'MXN', br: 'BRL', kr: 'KRW', tr: 'TRY' };
-    function marketCurrency(domain, j) {
-      const base = /^[A-Z]{3}$/.test(j.currency || '') ? j.currency : '';
-      const host = String(domain).replace(/^https?:\/\//, '').replace(/^www\./, '').split('/')[0].toLowerCase();
-      const primary = String(j.domain || '').replace(/^www\./, '').toLowerCase();
-      const tld = host.split('.').pop();
-      if (primary && host !== primary && TLD_CUR[tld] && TLD_CUR[tld] !== base) return TLD_CUR[tld];
-      return base;
+    // 1.10.2: the currency the store's products.json prices are in. meta.json says the shop's BASE currency, but a store
+    // on a Shopify Markets domain (onsize.sk, a Hungarian shop selling in euros) prices its JSON in that market's
+    // currency: Drop showed EUR 166 as HUF 166. So the cart's currency wins (the app asks /cart.json alongside meta.json,
+    // in the same round trip); the web cannot read /cart.json (no CORS headers), so it reads one product's .json, whose
+    // variants carry price_currency. Then meta.json, then the
+    // money_format symbol. Cached per store for a week (a new key, so the wrong answers cached before 1.10.2 are gone).
+    // A check of 54 real stores (1.10.2) found the same on a store's own domain: Shopify prices the JSON in the visitor's
+    // local currency (napapijri.com: meta EUR, cart and products GBP; waterford.com: meta USD, prices EUR), so the web
+    // always asks the product (in the same round trip as meta.json, plus one hop, once a week per store).
+    const METAK = 'meta3:';
+    async function confirmCurrency(domain, handle) {
+      if (probe === 'cart') { const r = await fetchJSON(baseOf(domain) + '/cart.json', 6000).catch(() => null); const c = r && r.status === 200 && r.json && r.json.currency; if (/^[A-Z]{3}$/.test(c || '')) return c; }
+      if (!handle) { const r = await fetchJSON(baseOf(domain) + '/products.json?limit=1', 6000).catch(() => null); handle = r && r.json && r.json.products && r.json.products[0] && r.json.products[0].handle; }
+      if (!handle) return '';
+      const r = await fetchJSON(baseOf(domain) + '/products/' + encodeURIComponent(handle) + '.json', 6000).catch(() => null);
+      const v = r && r.json && r.json.product && (r.json.product.variants || [])[0];
+      return v && /^[A-Z]{3}$/.test(v.price_currency || '') ? v.price_currency : '';
     }
     function meta(domain) {
-      return cached('meta2:' + domain, TTL.meta, async () => {
+      return cached(METAK + domain, TTL.meta, async () => {
         if (await isDead(domain)) return { currency: '' };
+        // asked alongside meta.json: the app's cart, or (web) one product's own price_currency
+        const cart = probe === 'cart' ? fetchJSON(baseOf(domain) + '/cart.json', 6000).catch(() => null) : null;
+        const own = probe === 'cart' ? null : confirmCurrency(domain).catch(() => '');
         let r; try { r = await fetchJSON(baseOf(domain) + '/meta.json', 6000); } catch { return undefined; }
         const j = r && r.status === 200 && r.json;
-        return j ? { currency: marketCurrency(domain, j), name: clean(j.name || '', 60) } : (r && r.status ? { currency: '' } : undefined);
+        if (!j) return r && r.status ? { currency: '' } : undefined;
+        const m = { currency: /^[A-Z]{3}$/.test(j.currency || '') ? j.currency : '', name: clean(j.name || '', 60), how: 'meta' };
+        if (cart) { const c = await cart; const cc = c && c.status === 200 && c.json && c.json.currency; if (/^[A-Z]{3}$/.test(cc || '')) return { ...m, currency: cc, how: 'cart' }; }
+        else { const c = await own; if (c) return { ...m, currency: c, how: 'product' }; }
+        // a Markets domain whose product could not be read: its country domain's currency (onsize.sk: EUR)
+        if (marketDomain(j.domain, domain)) { const t = TLD_CUR[bare(hostOf(baseOf(domain))).split('.').pop()]; if (t && t !== m.currency) return { ...m, currency: t, how: 'tld' }; }
+        if (!m.currency) { const h = curOfFormat(j.money_format); if (h) return { ...m, currency: h, how: 'format' }; }
+        return m;
       });
     }
     async function products(domain, page = 1, limit = 30) {
-      const v = await cached(`p:${domain}:${page}:${limit}`, TTL.list, async () => {
+      const v = await cached(`p3:${domain}:${page}:${limit}`, TTL.list, async () => {
         // the products and the store's currency are asked for at the same time (one round trip, not two)
         const [j, ctx] = await Promise.all([get(domain, `/products.json?limit=${limit}&page=${page}`), ctxOf(domain)]);
         if (!j) return j === null ? null : undefined;
         const list = parseProducts(j, { ...ctx, descMax: 280 });
-        return list ? list.map(slim) : null;
+        return list ? (await guard(domain, list, ctx)).map(slim) : null;
       });
       return v || null;
     }
     async function product(domain, handle) {
       if (!/^[\w.%-]+$/.test(String(handle))) return null;
-      return (await cached(`one:${domain}:${handle}`, TTL.product, async () => {
+      return (await cached(`one3:${domain}:${handle}`, TTL.product, async () => {
         const [j, ctx] = await Promise.all([get(domain, `/products/${encodeURIComponent(handle)}.json`), ctxOf(domain)]);
         if (!j) return j === null ? null : undefined;
-        return parseProduct(j.product, ctx);
+        const v = j.product && j.product.variants && j.product.variants[0];
+        if (v && /^[A-Z]{3}$/.test(v.price_currency || '') && v.price_currency !== ctx.currency) ctx.currency = v.price_currency; // 1.10.2: the product says which currency it is priced in
+        const one = parseProduct(j.product, ctx);
+        return one ? (await guard(domain, [one], ctx))[0] : one;
       })) || null;
     }
     // 1.9.2: a brand's collection (/collections/<brand>/products.json: most multi-brand stores keep one per brand, and
     // it answers any site, so the web can search a store's Nike shoes, not just its newest 250 products)
     async function collection(domain, handle, limit = 250) {
       if (!/^[a-z0-9-]{2,60}$/.test(String(handle))) return null;
-      const v = await cached(`c:${domain}:${handle}:${limit}`, TTL.list, async () => {
+      const v = await cached(`c3:${domain}:${handle}:${limit}`, TTL.list, async () => {
         const [j, ctx] = await Promise.all([get(domain, `/collections/${handle}/products.json?limit=${limit}`, 9000, true), ctxOf(domain)]);
         if (!j) return j === null ? null : undefined;
         const list = parseProducts(j, { ...ctx, descMax: 280 });
-        return list ? list.map(slim) : null;
+        return list ? (await guard(domain, list, ctx)).map(slim) : null;
       });
       return v || null;
     }
@@ -264,10 +315,11 @@
     async function storeSearch(domain, q, limit = 10, o = {}) {
       q = String(q || '').trim().slice(0, 80); if (!q) return [];
       if (!suggest) return listSearch(domain, q, o);
-      const r = await cached(`s:${domain}:${q.toLowerCase()}:${limit}`, TTL.search, async () => {
+      const r = await cached(`s3:${domain}:${q.toLowerCase()}:${limit}`, TTL.search, async () => {
         const j = await get(domain, `/search/suggest.json?q=${encodeURIComponent(q)}&resources[type]=product&resources[limit]=${limit}`, 7000, true);
         if (!j) return j === null ? null : undefined;
-        return parseSuggest(j, await ctxOf(domain));
+        const ctx = await ctxOf(domain), list = parseSuggest(j, ctx);
+        return list && list.length ? guard(domain, list, ctx) : list;
       });
       // 1.7.1: a store without its search (suggest.json off) is searched in its product list instead
       if (r === null && !(await isDead(domain))) return listSearch(domain, q, o);
@@ -292,5 +344,5 @@
   // list entries keep what a card and a first look need; the product page loads the rest
   const slim = (p) => ({ ...p, images: p.images.slice(0, 6), variants: p.variants.slice(0, 60) });
 
-  return { TTL, baseOf, img, toPlain, parseProduct, parseProducts, parseSuggest, cartURL, toSaved, reading, pickFrom, interleave, localMatch, family, feedOrder, searchOrder, seeded, createClient };
+  return { TTL, baseOf, curOfFormat, marketDomain, plausible, img, toPlain, parseProduct, parseProducts, parseSuggest, cartURL, toSaved, reading, pickFrom, interleave, localMatch, family, feedOrder, searchOrder, seeded, createClient };
 });
