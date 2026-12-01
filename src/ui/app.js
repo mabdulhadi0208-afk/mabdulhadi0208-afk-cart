@@ -429,7 +429,7 @@
     const slides = ps.map((p, i) => {
       const off = offPct(p), on = S.savedKeys.has(p.key), sc = storeOf(p.domain);
       const sub = `${esc(p.store)}${sc && sc.cat ? ' · ' + esc(catName(sc.cat)) : ''}. ${off >= 5 ? `${off}% off right now, ` : ''}${money(p.price, p.currency)}${p.compare ? ` <s>${money(p.compare, p.currency)}</s>` : ''}.`;
-      return `<div class="hs${i === HC.i ? ' on' : ''}" aria-hidden="${i === HC.i ? 'false' : 'true'}"><button class="hs-img" data-pp="${esc(p.key)}" tabindex="-1" title="${esc(p.title)}"><img src="${esc(SH.img(p.image, 1600))}" alt="" ${i ? 'loading="lazy" ' : ''}decoding="async" data-drop-img></button>
+      return `<div class="hs${i === HC.i ? ' on' : ''}" aria-hidden="${i === HC.i ? 'false' : 'true'}"><button class="hs-img" data-pp="${esc(p.key)}" tabindex="-1" title="${esc(p.title)}"><img src="${esc(SH.img(p.image, 1600))}" alt="" ${i ? 'loading="lazy" ' : 'fetchpriority="high" '}decoding="async" data-drop-img></button>
         <div class="hs-tx"><button class="hero-store fl" data-sopen="${esc(p.domain)}">${logoHTML(p.host, p.store, 'sm')}<span>${esc(p.store)}</span></button><h1>${esc(p.title)}</h1><p class="hs-sub">${sub}</p>
           <div class="hero-acts"><button class="btn btn-solid big" data-pp="${esc(p.key)}">View the piece${I.fwd}</button><button class="btn big saveb${on ? ' on' : ''}" data-psave="${esc(p.key)}">${I.heart}<span>${on ? 'Saved' : 'Save'}</span></button>
           ${ps.length > 1 ? `<span class="hs-ctl"><span class="hs-dots">${ps.map((_, k) => `<button class="hdot fl${k === HC.i ? ' on' : ''}" data-hdot="${k}" aria-label="Slide ${k + 1}"><i></i></button>`).join('')}</span><button class="ibtn fl hs-pause" data-hpause aria-label="${HC.paused ? 'Play' : 'Pause'}" title="${HC.paused ? 'Play' : 'Pause'}">${HC.paused ? I.play : I.pause}</button></span>` : ''}</div></div></div>`;
@@ -501,7 +501,7 @@
     const hero = $('#hero');
     if (hero) { hero.addEventListener('pointerenter', () => { HC.hover = true; heroArm(); }); hero.addEventListener('pointerleave', () => { HC.hover = false; heroArm(); }); hero.addEventListener('focusin', () => { HC.hover = true; heroArm(); }); hero.addEventListener('focusout', () => { HC.hover = false; heroArm(); }); }
     heroArm();
-    if (!F.items.length && !F.done) { if (!fromCache()) loadFeed(); }
+    if (!F.items.length && !F.done) { if (!fromCache()) fromSnapshot(F); }
     watchMore();
     loadBecause();
   }
@@ -536,6 +536,17 @@
     const g = $('#feed'); if (g) { g.innerHTML = feedHTML(F.items); hydrate(g); }
     revalidate(F);
     return true;
+  }
+  // 1.10.6: no feed of this computer's own yet (a first visit or launch): paint the Discover snapshot from Drop's own
+  // site at once (real products from the lead stores, made each day), then fetch the live feed behind it and swap it in
+  async function fromSnapshot(F) {
+    const sn = !S.info.selftest && !S.info.ns && G.snapshot ? await Promise.race([G.snapshot().catch(() => null), new Promise(r => setTimeout(() => r(null), 1200))]) : null;
+    if (S.feed !== F || F.items.length) return;
+    const items = sn && Array.isArray(sn.items) && Date.now() - (sn.t || 0) < 4 * 864e5 && !F.cat ? sn.items.filter(p => p && p.key && p.title) : [];
+    if (items.length < 6) { loadFeed(); return; }
+    F.items = items; F.cursor = 0; F.stale = true; setHero(F); paintHero();
+    const g = $('#feed'); if (g) { g.innerHTML = feedHTML(F.items); hydrate(g); }
+    revalidate(F);
   }
   async function revalidate(F) {
     try {
@@ -1311,10 +1322,10 @@
   // WHATS_NEW holds ONLY this version's changes. Rewrite it with every release.
   // version is the major.minor the screen belongs to; release is the exact version. It shows once per release, so a
   // patch shows its own changes to people who already saw the minor's.
-  const WHATS_NEW = { version: '1.10', release: '1.10.5', lead: 'Search a store, get all of it.', sub: 'A store\'s own search now looks through everything it sells.', fine: 'Version 1.10.5. Every feature you had is still here.', items: [
-    ['var(--accent)', I.stores, 'The whole store', 'Search inside a store, like adidas in Pro:Direct, and Drop looks through everything it sells. No more pressing Show more first.'],
-    ['var(--accent)', I.search, 'Typos are fine', 'addidas still finds adidas, and what is already on the page shows the moment you press Return.'],
-    ['var(--accent)', I.spark, 'Steady hover', 'Cards lift once and stay up while you point at them, instead of bouncing and flickering at their bottom edge.'],
+  const WHATS_NEW = { version: '1.10', release: '1.10.6', lead: 'In a blink.', sub: 'Drop opens faster, on the web and on your computer.', fine: 'Version 1.10.6. Every feature you had is still here.', items: [
+    ['var(--accent)', I.spark, 'Discover at once', 'A first visit shows real products straight away, from a fresh pick made every morning, while the live feed loads behind it.'],
+    ['var(--accent)', I.globe, 'The web opens in a blink', 'Drop on the web keeps itself on your device, so coming back paints at once, even offline. Its first load is about three times faster.'],
+    ['var(--accent)', I.stores, 'A quicker start', 'The app hands its 16,000 stores to the window in one go instead of one by one, so Discover appears sooner.'],
   ] };
   function intro(kind = 'welcome') {
     const el = $('#intro');
@@ -1701,6 +1712,8 @@
     if (S.info.web) { const n = $('#nav-shop'); if (n) n.hidden = true; }
     if (S.appearance !== 'system') G.appearance(S.appearance).catch(() => {});
     const [d, favs, saved, orders, recent, settings, tabs] = await Promise.all([G.stores(), G.favorites(), G.saved(), G.orders(), G.recent(), G.settings(), G.tabs()]);
+    if (typeof d.json === 'string') d.stores = JSON.parse(d.json); // 1.10.6: the app sends the directory as one string (fast over IPC)
+    if (typeof d.logos === 'string') d.logos = d.logos ? d.logos.split('\n') : [];
     Object.assign(S, { stores: d.stores, cats: d.categories, countries: d.countries, engines: d.engines, logos: new Set(d.logos || []), favs, orders, recent, settings, tabs });
     setSaved(saved);
     if (window.DropAccount) DropAccount.init({ G, S, esc, errText, toast, dialog, render, go, I, WEB }); // sign in with Google and sync

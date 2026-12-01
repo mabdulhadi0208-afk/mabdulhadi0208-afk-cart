@@ -31,6 +31,12 @@ app.whenReady().then(async () => {
   const tBoot = Date.now();
   for (let i = 0; i < 2000 && !(await js(`document.querySelectorAll('#feed .pc:not(.skel)').length > 0`).catch(() => false)); i++) await wait(5);
   const feedBoot = Date.now() - tBoot;
+  // 1.10.6: the same moment on the page's own clock (from the start of loading the UI), and when the UI first painted
+  const pageClock = await js(`({ feed: Math.round(performance.now()), fcp: Math.round((performance.getEntriesByName('first-contentful-paint')[0] || {}).startTime || 0), boot: window.__bootMs || 0 })`);
+  if (process.env.DROP_PERF_DEBUG) console.log('PERF ipc', JSON.stringify(await js(`(async () => { const t = performance.now(); const d = await window.drop.stores(); const n = d.json ? JSON.parse(d.json).length : d.stores.length; const t1 = performance.now(); await window.drop.info(); return { storesMs: Math.round(t1 - t), n, infoMs: Math.round(performance.now() - t1) }; })()`)));
+  if (process.env.DROP_PERF_DEBUG) console.log('PERF debug', JSON.stringify(await js(`(() => { const n = performance.getEntriesByType('navigation')[0]; return { dcl: Math.round(n.domContentLoadedEventEnd), load: Math.round(n.loadEventEnd), res: performance.getEntriesByType('resource').filter(e => e.responseEnd < 900).map(e => e.name.split('/').pop().slice(0, 30) + ' ' + Math.round(e.startTime) + '-' + Math.round(e.responseEnd)) }; })()`)));
+  const launch = { windowToFeedMs: feedBoot, pageToFeedMs: pageClock.feed, fcpMs: pageClock.fcp };
+  console.log('PERF launch', JSON.stringify(launch));
   await js(`window.__perfFeed = ${feedBoot}; 1`);
   await wait(800);
   await js(`document.querySelector('[data-intro-done]') && document.querySelector('[data-intro-done]').click(); 1`);
@@ -77,7 +83,17 @@ app.whenReady().then(async () => {
     };
     console.log('PERF', v, JSON.stringify(out[v]));
   }
+  // 1.10.6: the launch check (DROP_PERF_ASSERT=1, on a relaunch with DROP_PERF_PROFILE): Discover with products from
+  // the kept feed, and screen switches, against the targets (0.3 s and 100 ms) with DROP_PERF_TOL (default x2 under xvfb)
+  out.launch = launch;
+  if (process.env.DROP_PERF_ASSERT) {
+    const tol = Number(process.env.DROP_PERF_TOL || 2); let bad = 0;
+    const chk = (c, what) => { console.log(`${c ? 'PASS' : 'FAIL'} ${what}`); if (!c) bad++; };
+    chk(launch.pageToFeedMs <= 300 * tol, `launch to Discover with products ${launch.pageToFeedMs} ms (target 300, x${tol})`);
+    for (const v of VIEWS) if (out[v]) chk(out[v].switchMs <= 100 * tol, `switch to ${v} ${out[v].switchMs} ms (target 100, x${tol})`);
+    if (bad) process.exitCode = 1;
+  }
   if (process.env.DROP_PERF) fs.writeFileSync(process.env.DROP_PERF, JSON.stringify(out, null, 1));
   srv.close();
-  app.exit(0);
+  app.exit(process.exitCode || 0);
 });

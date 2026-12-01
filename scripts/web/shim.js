@@ -93,11 +93,23 @@
     const warm = () => { try { window.DropSearch.pickStores(ST.STORES, 'warm', { n: 1 }); } catch {} };
     if (window.requestIdleCallback) requestIdleCallback(warm, { timeout: 5000 }); else setTimeout(warm, 500);
   }, 1200);
+  const snapP = fetch('feed-snapshot.json', { credentials: 'same-origin' }).then(r => (r.ok ? r.json() : null)).catch(() => null);
+  // 1.10.6: the bundled logos are the hand-made directory's stores (lib.js carries only the differences), worked out once
+  let logosMade = null;
+  const logoList = () => {
+    if (logosMade) return logosMade;
+    const L = window.DROP_LOGOS; if (Array.isArray(L)) return (logosMade = L);
+    const miss = new Set((L && L.missing) || []), out = new Set((L && L.extra) || []);
+    for (const s of ST.STORES) if (!s.mono) { const h = ST.hostOf(s.domain).replace(/^www\./, ''); if (!miss.has(h)) out.add(h); }
+    return (logosMade = [...out]);
+  };
+  // 1.10.6: which stores sell which brands (search asks them first), read once the page has painted
+  setTimeout(() => { if (!window.DROP_STOCKISTS) fetch(`stockists.json?v=${window.DROP_VERSION || ''}`).then(r => (r.ok ? r.json() : null)).then(j => { if (j) window.DROP_STOCKISTS = j; }).catch(() => {}); }, 1500);
   window.drop = {
     info: async () => ({ platform: /Mac|iPhone|iPad/.test(navigator.platform) ? 'darwin' : 'win32', arch: '', version: (window.DROP_VERSION || ''), dark: matchMedia('(prefers-color-scheme: dark)').matches, web: true, locale: navigator.language }),
     rates: async () => rates.get(),
     ready: nothing,
-    stores: async () => ({ logos: window.DROP_LOGOS || [], stores: ST.STORES, categories: ST.CATEGORIES, countries: ST.COUNTRIES, engines: Object.fromEntries(Object.entries(ST.ENGINES).map(([k, v]) => [k, v.name])) }),
+    stores: async () => ({ logos: logoList(), stores: ST.STORES, categories: ST.CATEGORIES, countries: ST.COUNTRIES, engines: Object.fromEntries(Object.entries(ST.ENGINES).map(([k, v]) => [k, v.name])) }),
     fav: nothing, pimg: async (u) => (/^https?:\/\//.test(u) ? u : null),
     favorites: async () => favs(),
     favorite: async (d, on) => { const l = favs().filter(x => x !== d); ls.set('favorites', on ? [d, ...l] : l); return ls.get('favorites', []); },
@@ -137,6 +149,9 @@
     importData: () => new Promise((res, rej) => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.json,application/json'; i.onchange = async () => { try { const f = i.files && i.files[0]; if (!f) return res(null); const j = JSON.parse(await f.text()); const m = window.DropData.merge({ saved: saved(), orders: orders(), favorites: favs() }, j); setSaved(m.saved); setOrders(m.orders); ls.set('favorites', m.favorites); res(m.added); } catch (e) { rej(e); } }; i.click(); }),
     tasteState: async () => { const P = taste.profile(); return { on: !!sets().personalise, events: taste.events().length, kinds: TA.top(P.kinds, 5), top: TA.topKind(P) }; },
     shopStore: async (domain, page = 1) => { if (!shopifyStore(domain)) throw new Error('Not a Shopify store'); const items = await shop.products(domain, Math.max(1, page | 0), 30); return { items: items || [], more: !!(items && items.length >= 30), failed: !items }; },
+    // 1.10.6: the Discover snapshot (feed-snapshot.json, made daily on Drop's own site, preloaded by the page): a first
+    // visit paints real products from it at once while the live feed is fetched behind it
+    snapshot: () => snapP,
     shopBest: async (domain) => { if (!shopifyStore(domain)) return { items: [], count: 0 }; const [items, m] = await Promise.all([shop.bestSellers(domain, 12), shop.meta(domain).catch(() => ({}))]); return { items: items || [], count: (m && m.count) || 0 }; }, // 1.10.3
     shopProduct: async (domain, handle) => (shopifyStore(domain) ? shop.product(domain, String(handle || '')) : null),
     shopSearch: async (q, domain, within) => { q = String(q || '').trim().slice(0, 80); if (!q) return []; if (domain) { const SR = window.DropSearch; return shopifyStore(domain) ? shop.storeSearch(domain, q, 10, { deep: true, within: String(within || '').slice(0, 60), brands: SR.brandsIn(q, ST.STORES).brands.map(b => b.name), match: (items, x) => SR.rank(items, x) }) : []; } return shop.search(q, SH.searchOrder(ST.STORES, favs(), 8), 4); },
@@ -191,4 +206,6 @@
   if (!ls.get('popupSeen', false) && !phone) setTimeout(download, 600);
   // Saved prices: checked when the page opens (the app checks in the background)
   setTimeout(() => { checkPrices(null).catch(() => {}); }, 4000);
+  // 1.10.6: the service worker (sw.js, written by build.js): a repeat visit paints from it at once, even offline
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') addEventListener('load', () => { setTimeout(() => navigator.serviceWorker.register('sw.js').catch(() => {}), 300); });
 })();

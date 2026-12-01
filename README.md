@@ -49,6 +49,9 @@ No account needed, no analytics, no servers of ours. Everything Drop knows stays
 only talks to the stores and carriers you open (Discover reads stores' public product data) (and to each store's own site for its logo), plus GitHub to check for updates. Price
 and parcel checks run only while Drop is open, by loading the page the way you would.
 
+Drop on the web, and the app on its very first launch, read a small file of today's Discover products from Drop's own
+site (drop.getlumen.info), made each morning from the stores' public product data; nothing about you is sent.
+
 Sync is optional. If you sign in with Google (Settings, Account and sync), Drop keeps a copy of your saved items, orders,
 followed stores, settings and, if you want, what Discover learned, in a hidden folder of your own Google Drive that only
 Drop can open. Drop asks Google for that folder and your name, email and picture, nothing else: it cannot see your other

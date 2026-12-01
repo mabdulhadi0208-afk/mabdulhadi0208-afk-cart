@@ -1,0 +1,32 @@
+name: Discover snapshot
+# 1.10.6: the first page of Discover as a static file on drop.getlumen.info (feed-snapshot.json), so a first visit paints
+# real products at once. Made from the stores' public product data (scripts/web/snapshot.js); nothing personal.
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  release:
+    types: [published]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: { group: gh-pages-snapshot, cancel-in-progress: false }
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Make the snapshot
+        run: node scripts/web/snapshot.js "$RUNNER_TEMP/feed-snapshot.json"
+      - name: Publish it on gh-pages
+        run: |
+          set -e
+          git fetch origin gh-pages
+          git worktree add "$RUNNER_TEMP/site" origin/gh-pages
+          cp "$RUNNER_TEMP/feed-snapshot.json" "$RUNNER_TEMP/site/feed-snapshot.json"
+          cd "$RUNNER_TEMP/site"
+          git add feed-snapshot.json
+          if git diff --cached --quiet; then echo "no change"; exit 0; fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "drop.getlumen.info: today's Discover snapshot"
+          git push origin HEAD:gh-pages

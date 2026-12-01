@@ -521,7 +521,10 @@ h('ready', () => { rendererReady = true; U.log('renderer ready'); });
 // to the window far faster than 100,000 objects
 let baseStores = null;
 h('stores:more', () => { try { return fs.readFileSync(path.join(__dirname, 'stores-more.txt'), 'utf8'); } catch { return ''; } });
-h('stores', () => ({ logos: [...BUNDLED], stores: baseStores || (baseStores = ST.STORES.filter(s => !s.mono)), categories: ST.CATEGORIES, countries: ST.COUNTRIES, engines: Object.fromEntries(Object.entries(ST.ENGINES).map(([k, v]) => [k, v.name])) }));
+// 1.10.6: the directory goes to the window as one JSON string and the logos as one line-separated string: copying
+// 16,000 objects across IPC took about 230 ms on the way to the first paint, one string takes a few
+let storesWire = null;
+h('stores', () => ({ logos: (storesWire || (storesWire = { logos: [...BUNDLED].join('\n'), json: JSON.stringify(baseStores || (baseStores = ST.STORES.filter(s => !s.mono))) })).logos, json: storesWire.json, categories: ST.CATEGORIES, countries: ST.COUNTRIES, engines: Object.fromEntries(Object.entries(ST.ENGINES).map(([k, v]) => [k, v.name])) }));
 h('fav', (host) => favicon(host));
 h('pimg', (url) => pimg(url));
 h('favorites', () => favDoc.get());
@@ -662,6 +665,13 @@ h('shop:store', async (domain, page = 1) => {
   const s = shopifyStore(domain); if (!s) throw new Error('Not a Shopify store');
   const items = await shop.products(domain, Math.max(1, page | 0), 30);
   return { items: items || [], more: !!(items && items.length >= 30), failed: !items };
+});
+// 1.10.6: the Discover snapshot on Drop's own site (drop.getlumen.info/feed-snapshot.json, made daily by a GitHub Action
+// from the stores' public product data; nothing about the person is sent): asked for only on a first launch, when there
+// is no feed of this computer's own to paint yet. Never in the self test, offline, or against the fake stores.
+h('shop:snapshot', async () => {
+  if (SELFTEST || OFFLINE || process.env.DROP_SHOPIFY_BASE) return null;
+  try { const r = await net.fetch('https://drop.getlumen.info/feed-snapshot.json', { signal: AbortSignal.timeout(2500) }); return r.ok ? await r.json() : null; } catch { return null; }
 });
 // 1.10.3: a store's best sellers, for the store row on the search page
 h('shop:best', async (domain) => { if (!shopifyStore(domain)) return { items: [], count: 0 }; const [items, m] = await Promise.all([shop.bestSellers(String(domain), 12), shop.meta(String(domain)).catch(() => ({}))]); return { items: items || [], count: (m && m.count) || 0 }; });

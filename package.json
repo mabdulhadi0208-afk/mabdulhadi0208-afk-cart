@@ -1,7 +1,7 @@
 {
   "name": "drop",
   "productName": "Drop",
-  "version": "1.10.5",
+  "version": "1.10.6",
   "description": "Drop: shop any store in the world, save anything and watch its price, and track every parcel from order to doorstep.",
   "main": "src/main.js",
   "author": "Drop",
