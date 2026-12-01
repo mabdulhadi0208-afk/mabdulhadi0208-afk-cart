@@ -362,7 +362,7 @@
     return `<div class="pc"><button class="pc-open" data-pp="${esc(p.key)}" title="${esc(p.title)}"><div class="pc-img">${p.image ? `<img src="${esc(SH.img(p.image, 480))}" alt="" loading="lazy" decoding="async" data-drop-img>` : ''}<span class="ph">${p.image ? '' : I.bag}</span>${off >= 5 ? `<span class="pc-off">${off}% off</span>` : ''}${p.available ? '' : '<span class="pc-out">Sold out</span>'}<span class="pc-pill${p.compare ? ' sale' : ''}">${money(p.price, p.currency)}${p.compare ? `<s>${money(p.compare, p.currency)}</s>` : ''}</span></div></button>
       <button class="pc-save${on ? ' on' : ''}" data-psave="${esc(p.key)}" title="${on ? 'Saved' : 'Save'}">${I.heart}</button>
       <button class="pc-store" data-sopen="${esc(p.domain)}">${logoHTML(p.host, p.store, 'xs')}<span>${esc(p.store)}</span></button>
-      <div class="pc-t">${esc(p.title)}</div><div class="pc-pr"><b${p.compare ? ' class="sale"' : ''}>${money(p.price, p.currency)}</b>${p.compare ? `<s>${money(p.compare, p.currency)}</s>` : ''}</div></div>`;
+      <div class="pc-t">${esc(p.title)}</div><div class="pc-pr"><b${p.compare ? ' class="sale"' : ''}>${money(p.price, p.currency)}</b>${p.compare ? `<s>${money(p.compare, p.currency)}</s>` : ''}</div>${p.also ? `<div class="pc-also">Also at ${plural(p.also, 'more store')}</div>` : ''}</div>`;
   }
   const skelHTML = (n) => Array.from({ length: n }, () => '<div class="pc skel"><div class="pc-img"></div><div class="sk"></div><div class="sk"></div></div>').join('');
   const firstVariant = (p) => (p.variants || []).find(v => v.available) || (p.variants || [])[0] || null;
@@ -955,26 +955,31 @@
     const st = S.settings.searchStores && S.settings.searchStores.length ? S.settings.searchStores : ['amazon.com', 'ebay.com', 'walmart.com', 'target.com', 'etsy.com', 'bestbuy.com'];
     return st.filter(d => S.stores.some(s => s.domain === d));
   }
-  // 1.7.1 (the owner: "make drops searches actually look"): a search asks about 48 stores at once (src/search.js picks
-  // them: followed, the query's own categories, what you shop, a spread), and the results stream in as each store
-  // answers, ranked by how well they match. An editorial header with a live count, filter chips (category, store,
-  // price, on sale, in stock), sorting, the stores and parcels that match, and the stores' own search pages below.
+  // 1.7.1 (the owner: "make drops searches actually look"): the results stream in as each store answers, ranked by how
+  // well they match. An editorial header with a live count, filter chips (category, store, price, on sale, in stock),
+  // sorting, and parcels that match. 1.9.2 (the owner: "just a normal search bar, every product with the name of that
+  // will show up"): products only, no store cards and no store search pages; main (or the web shim) picks up to 150
+  // relevant stores and asks them in waves (src/search.js), the live line says how many are being asked, products with
+  // every word come first and close matches after, and suggestions come only from real product titles that came back.
   const SR = window.DropSearch;
   let srSeq = 0, srPaintT = 0;
   const srValue = (p) => { if (!(p.price > 0)) return null; const w = wantCur(), c = p.currency || 'USD'; if (!w || w === c || !S.rates) return p.price; const v = CU.convert(p.price, c, w, S.rates); return v == null ? p.price : v; };
   function startSearch(q) {
-    const R = S.srch = { q, id: 's' + (++srSeq), raw: [], ranked: [], rankedN: -1, answered: 0, total: 0, done: false, f: {}, sort: 'rel', shown: 48, stores: new Set() };
+    const R = S.srch = { q, id: 's' + (++srSeq), raw: [], ranked: [], rankedN: -1, answered: 0, asking: 0, total: 0, done: false, f: {}, sort: 'rel', shown: 48, stores: new Set() };
     G.shopSearchAll(q, R.id).then(r => { if (S.srch !== R) return; R.total = r && r.total || 0; if (!R.total) R.done = true; paintSearch(); }).catch(() => { R.done = true; paintSearch(); });
     return R;
   }
   if (G.onSearch) G.onSearch((d) => {
     const R = S.srch; if (!R || !d || d.id !== R.id) return;
     if (d.items && d.items.length) { R.raw.push(...d.items); R.stores.add(d.domain); }
-    R.answered = d.answered; R.total = d.total; if (d.done) R.done = true;
+    R.answered = d.answered; R.total = d.total; R.asking = d.asking || 0; if (d.done) R.done = true;
+    if (d.items && d.items.length) srTitles(d.items);
     // the screen repaints at most every 220 ms while stores answer (and at once when the last one does)
     if (S.view !== 'search') return;
     if (R.done) { clearTimeout(srPaintT); srPaintT = 0; paintSearch(); } else if (!srPaintT) srPaintT = setTimeout(() => { srPaintT = 0; paintSearch(); }, 220);
   });
+  // product titles seen in searches this session: the search panel suggests them as you type (never guesses)
+  function srTitles(items) { const l = S.seenTitles || (S.seenTitles = []); for (const p of items) if (p && p.title && l.length < 600) l.push({ title: p.title, vendor: p.vendor || '' }); }
   const srRanked = (R) => { if (R.rankedN !== R.raw.length) { R.ranked = SR.rank(R.raw, R.q); R.rankedN = R.raw.length; } return R.ranked; };
   const srBands = (R) => SR.priceBands(srRanked(R).map(srValue).filter(v => v != null));
   const bandLabel = ([lo, hi]) => (lo == null ? 'Under ' + moneyBare(hi) : hi == null ? moneyBare(lo) + ' and up' : moneyBare(lo) + ' to ' + moneyBare(hi));
@@ -996,20 +1001,23 @@
   }
   function srCount(R) {
     const all = srRanked(R), list = srList(R), st = new Set(all.map(p => p.domain)).size;
-    if (!R.done && !all.length) return `Looking in ${R.total || 'many'} stores${R.answered ? `, ${R.answered} answered` : ''}`;
+    const asking = R.asking ? `asking ${plural(R.asking, 'store')}` : 'asking stores';
+    if (!R.done && !all.length) return `Searching: ${asking}${R.answered ? `, ${R.answered} of up to ${R.total} answered` : ''}`;
     const shown = list.length !== all.length ? `${list.length} of ` : '';
-    return `${shown}${plural(all.length, 'piece')} from ${plural(st, 'store')}${R.done ? '' : ` · still looking, ${R.answered} of ${R.total} stores answered`}`;
+    return `${shown}${plural(all.length, 'piece')} from ${plural(st, 'store')}${R.done ? ` · ${plural(R.answered, 'store')} asked` : ` · ${asking}, ${R.answered} of up to ${R.total} answered`}`;
   }
   function srGrid(R) {
     const list = srList(R), all = srRanked(R);
     if (!list.length && R.done) {
       if (all.length) return emptyHTML({ glyph: I.search, title: 'Nothing matches these filters', text: `${plural(all.length, 'piece')} came back for "${esc(R.q)}", but none with these filters.`, acts: '<button class="btn btn-solid" data-sf="clear">Clear filters</button>' });
-      const rel = SR.related(R.q, { kindOf: (x) => window.DropTaste.kindOf({ title: x }).kind, relatedKinds: window.DropTaste.related });
-      const recent = (S.recentQ || []).filter(x => x.toLowerCase() !== R.q.toLowerCase()).slice(0, 3);
-      const sug = [...new Set([...rel, ...recent])].slice(0, 6);
-      return emptyHTML({ glyph: I.search, title: `No pieces for "${esc(R.q)}" yet`, text: `None of the ${R.total || ''} stores Drop asked has it. Try fewer or other words${sug.length ? ', or one of these' : ''}.`, acts: sug.map(x => `<button class="chip" data-sq="${esc(x)}">${I.search}${esc(x)}</button>`).join('') });
+      // 1.9.2: suggestions only from real product titles the stores sent back, never old searches or guesses
+      const sug = SR.suggest(R.q, R.raw, { n: 5 });
+      return emptyHTML({ glyph: I.search, title: `No pieces for "${esc(R.q)}" yet`, text: `None of the ${R.answered || ''} stores Drop asked has it. Try fewer or other words${sug.length ? ', or one of these products' : ''}.`, acts: sug.map(x => `<button class="chip" data-sq="${esc(x)}">${I.search}${esc(x)}</button>`).join('') });
     }
-    const cards = list.slice(0, R.shown).map(pcHTML).join('');
+    // products with every word first; in relevance order the close matches (most of the words) follow under a line
+    const fullN = R.sort === 'rel' ? list.filter(p => SR.full(p, R.q)).length : -1;
+    const close = (n) => `<div class="srx-close"><span class="eye">${n ? 'Close matches' : 'No exact match yet. Close matches'}</span></div>`;
+    const cards = list.slice(0, R.shown).map((p, i) => (i === fullN && fullN >= 0 ? close(fullN) : '') + pcHTML(p)).join('');
     const sk = R.done ? '' : skelHTML(Math.max(4, Math.min(8, 12 - list.length)));
     return `<div class="pgrid2 srx-grid">${cards}${sk}</div>${list.length > R.shown ? `<div class="srx-more"><button class="btn" data-srmore>Show more<em>${list.length - R.shown}</em></button></div>` : ''}`;
   }
@@ -1031,23 +1039,15 @@
     if (!S.searchStores) S.searchStores = defaultSearchStores();
     if (!q) { setView(emptyHTML({ glyph: I.search, title: 'Search every store at once', text: 'Type what you want in the search at the top.', acts: '<button class="btn btn-solid" data-cmd>Search</button>' }), 'search-empty'); return; }
     const R = S.srch && S.srch.q === q ? S.srch : startSearch(q);
-    const key = 'search|' + q + '|' + S.searchStores.join(',');
-    const t = q.toLowerCase().replace(/[^a-z0-9 .]/g, '').trim();
-    const stores = t.length > 1 ? S.stores.filter(s => s.name.toLowerCase().includes(t) || s.domain.startsWith(t)).slice(0, 8) : [];
+    const key = 'search|' + q;
     const qt = SR.terms(q);
     const orders = qt.length ? S.orders.filter(o => { const n = SR.norm([o.name, o.shop, o.number].join(' ')); return qt.every(w => n.includes(w)); }).slice(0, 4) : [];
-    const urls = WEB() ? null : await G.searchUrls(q, S.searchStores);
-    if (S.view !== 'search' || S.searchQ.trim() !== q) return;
-    const cards = urls ? [`<div class="scard web"><span class="sc-ic">${I.globe}</span><div class="sc-tx"><b>Every store on the web</b><span>${esc(urls.engine)}</span></div><button class="btn btn-solid" data-open-url="${esc(urls.web)}">Search${I.fwd}</button></div>`]
-      .concat(urls.stores.map(s => `<div class="scard">${logoHTML(s.domain, s.name, 'lg')}<div class="sc-tx"><b>${esc(s.name)}</b><span>${s.own ? 'The store’s own search' : 'Web search limited to ' + esc(s.domain)}</span></div><button class="ibtn" data-unpick="${esc(s.domain)}" title="Remove from this search">${I.x}</button><button class="btn" data-open-url="${esc(s.url)}">Search${I.fwd}</button></div>`)) : [];
     const head = `<header class="srx-head"><div class="eye">Search</div><h1 class="srx-q">${esc(q.length > 48 ? q.slice(0, 47) + '...' : q)}</h1>
       <p class="srx-count" id="sr-count">${esc(srCount(R))}</p><div class="srx-prog${R.done ? ' done' : ''}"><i id="sr-prog" style="transform:scaleX(${R.done ? 1 : 0.04})"></i></div>
-      ${urls ? `<div class="srx-acts"><button class="btn" data-open-all>${I.plus}Open all as tabs</button><button class="btn" data-compare>${I.split}Two side by side</button></div>` : ''}</header>`;
-    const side = (stores.length ? `<section class="srx-row"><div class="eye">Stores</div><div class="srx-stores">${stores.map(s => `<button class="sr-st" data-store="${esc(s.domain)}">${logoHTML(s.domain, s.name, 'sm')}<span>${esc(s.name)}</span>${I.fwd}</button>`).join('')}</div></section>` : '')
-      + (orders.length ? `<section class="srx-row"><div class="eye">Your parcels</div><div class="srx-stores">${orders.map(o => `<button class="sr-st" data-odetail="${esc(o.id)}"><span class="logo-t glyph sm">${I.box}</span><span>${esc(o.name || o.number)}</span>${I.fwd}</button>`).join('')}</div></section>` : '');
-    const web = urls ? `<section class="srx-web"><div class="sec-h"><span class="eye">Everywhere else</span><h2>The stores' own search</h2><span class="sp"></span><span class="sub">Opens in the browser; your picks are remembered.</span></div><div class="pick"><label class="filt-w">${I.plus}<input id="pick-in" class="filt" placeholder="Add a store to this search" autocomplete="off" spellcheck="false"></label><div class="pick-sug" id="pick-sug"></div></div><div class="scards srx-cards">${cards.join('')}</div></section>` : '';
-    setView(head + side + `<div class="srx-bar" id="sr-filters"></div><div id="sr-results"></div>` + web, key);
-    S.lastSearch = urls;
+</header>`;
+    const side = (orders.length ? `<section class="srx-row"><div class="eye">Your parcels</div><div class="srx-stores">${orders.map(o => `<button class="sr-st" data-odetail="${esc(o.id)}"><span class="logo-t glyph sm">${I.box}</span><span>${esc(o.name || o.number)}</span>${I.fwd}</button>`).join('')}</div></section>` : '');
+    setView(head + side + `<div class="srx-bar" id="sr-filters"></div><div id="sr-results"></div>`, key);
+    S.lastSearch = null;
     paintSearch();
   }
 
@@ -1233,10 +1233,11 @@
   // WHATS_NEW holds ONLY this version's changes. Rewrite it with every release.
   // version is the major.minor the screen belongs to; release is the exact version. It shows once per release, so a
   // patch shows its own changes to people who already saw the minor's.
-  const WHATS_NEW = { version: '1.9', release: '1.9.1', lead: 'More stores.', sub: 'The directory now has 16,026 real stores.', fine: 'Version 1.9.1. Every feature you had is still here.', items: [
-    ['var(--accent)', I.stores, '16,026 stores', '4,507 more real stores joined the directory, from every continent. Find them in Stores and in search.'],
-    ['var(--accent)', I.bag, '3,585 open right here', 'More stores now get their own page inside Drop, with real products and prices you can buy in one step.'],
-    ['var(--accent)', I.spark, 'Every one checked', 'Each new store was checked live: it is open, really sells things online, and is not adult, gambling, drugs, weapons or tobacco.'],
+  const WHATS_NEW = { version: '1.9', release: '1.9.2', lead: 'Search that finds it.', sub: 'Type a name and every product called that shows up.', fine: 'Version 1.9.2. Every feature you had is still here.', items: [
+    ['var(--accent)', I.search, 'It finds the thing', 'Search a name like Nike Mind 001 and the stores that sell it are asked first, so the real product shows up.'],
+    ['var(--accent)', I.stores, 'Up to 150 stores', 'Drop asks stores in waves and shows products the moment they arrive, with a live count of how many it is asking.'],
+    ['var(--accent)', I.spark, 'Exact matches first', 'Products with every word come first, model numbers have to match exactly, and close matches follow.'],
+    ['var(--accent)', I.bag, 'Shown once', 'The same piece sold by several stores shows once, with how many other stores have it.'],
   ] };
   function intro(kind = 'welcome') {
     const el = $('#intro');
@@ -1455,17 +1456,14 @@
   // ---------- the top search: products everywhere, a store address, or a tracking number ----------
   // 1.6: it opens as a command panel over the screen (Cmd K, or the search in the masthead)
   const qEl = $('#q'), cmd = $('#cmd');
-  // 1.7.1: as you type, the panel suggests: search for what you typed, your recent searches that match, kinds of
-  // things (from what Drop knows: "lamp" offers lamps, candles, rugs) and stores by name
+  // 1.7.1: as you type, the panel suggests. 1.9.2: search for what you typed, your recent searches that contain it, and
+  // product titles that really came back in searches (never guesses or unrelated searches)
   function cmdSuggest(v) {
     const n = SR.norm(v); if (!n) return '';
     const recent = (S.recentQ || []).filter(x => SR.norm(x).includes(n) && SR.norm(x) !== n).slice(0, 3);
-    const kinds = Object.keys(window.DropTaste.KINDS || {}).filter(k => k.startsWith(n) || (n.length > 2 && k.includes(n))).slice(0, 4);
-    const fam = kinds[0] ? window.DropTaste.related(kinds[0]).slice(0, 3) : [];
-    const stores = n.length > 1 ? S.stores.filter(s => s.shopify && SR.norm(s.name).startsWith(n)).slice(0, 4) : [];
+    const titles = n.length > 1 ? SR.suggest(v, S.seenTitles || [], { n: 5 }).filter(t => !recent.some(r => SR.norm(r) === t)) : [];
     const o = (q, ic = I.search, sub = '') => `<button class="cmd-o" data-cmdq="${esc(q)}">${ic}<span>${esc(q)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}</button>`;
-    return `<div class="cmd-sec"><div class="eye">Search</div>${o(v.trim(), I.search, 'Every store at once')}${recent.map(q => o(q, I.reload, 'Recent')).join('')}${[...new Set([...kinds, ...fam])].filter(k => SR.norm(k) !== n).slice(0, 5).map(k => o(k)).join('')}</div>
-      ${stores.length ? `<div class="cmd-sec"><div class="eye">Stores</div><div class="cmd-cats">${stores.map(s => `<button class="chip" data-store="${esc(s.domain)}">${logoHTML(s.domain, s.name, 'xs')}${esc(s.name)}</button>`).join('')}</div></div>` : ''}`;
+    return `<div class="cmd-sec"><div class="eye">Search</div>${o(v.trim(), I.search, 'Every store at once')}${recent.map(q => o(q, I.reload, 'Recent')).join('')}${titles.map(t => o(t, I.search, 'Product')).join('')}</div>`;
   }
   function cmdBody() {
     const typed = qEl.value.trim(); if (typed) return cmdSuggest(typed);
