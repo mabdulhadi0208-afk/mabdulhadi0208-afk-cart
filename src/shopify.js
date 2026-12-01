@@ -336,24 +336,49 @@
       return v || [];
     }
     // the collections whose handle holds every word of a term (a brand, or the query), biggest first; sale lists last
+    // 1.10.5: one typo is forgiven in words of five letters or more ("addidas" finds football-adidas-boots)
+    const near1 = (a, b) => {
+      if (a === b) return true;
+      if (a.length < 5 || b.length < 5 || /\d/.test(a + b) || Math.abs(a.length - b.length) > 1) return false;
+      let i = 0, j = 0, d = 0;
+      while (i < a.length && j < b.length) {
+        if (a[i] === b[j]) { i++; j++; continue; }
+        if (++d > 1) return false;
+        if (a.length > b.length) i++; else if (b.length > a.length) j++;
+        else if (a[i + 1] === b[j] && a[i] === b[j + 1]) { i += 2; j += 2; } else { i++; j++; }
+      }
+      return d + (a.length - i) + (b.length - j) <= 1;
+    };
+    const stemW = (w) => (w.length > 4 && /ies$/.test(w) ? w.slice(0, -3) + 'y' : w.length > 3 && /[^s]s$/.test(w) ? w.slice(0, -1) : w);
     function collectionsFor(list, term, n = 3) {
-      const words = handleOf(term).split('-').filter(w => w.length > 1); if (!words.length) return [];
-      const has = (h) => { const parts = h.split('-'); return words.every(w => parts.includes(w)); };
+      const words = handleOf(term).split('-').filter(w => w.length > 1).map(stemW); if (!words.length) return [];
+      const has = (h) => { const parts = h.split('-').map(stemW); return words.every(w => parts.some(x => near1(x, w))); };
       return list.filter(([h, c]) => c !== 0 && has(h))
         .sort((a, b) => (a[0] === words.join('-') ? -1 : 0) - (b[0] === words.join('-') ? -1 : 0) || (/-sale$/.test(a[0]) - /-sale$/.test(b[0])) || b[1] - a[1])
         .slice(0, n).map(x => x[0]);
     }
+    // o.within: words of what the person is looking at in the store (1.10.5: a kind like "Goalkeeper Gloves"), so the
+    // collections for "adidas" in Gloves are the adidas goalkeeper gloves first
     async function listSearch(domain, q, o = {}) {
       const terms = [...(o.brands || []).slice(0, 2)]; if (!terms.some(b => handleOf(b) === handleOf(q))) terms.push(q);
+      if (o.within) terms.unshift(q + ' ' + o.within);
       const all = await collectionList(domain).catch(() => []);
-      const handles = new Set(); for (const t of terms) { handles.add(handleOf(t)); for (const h of collectionsFor(all, t)) handles.add(h); }
-      const lists = await Promise.all([...[...handles].slice(0, 6).map(h => collection(domain, h).catch(() => null)), products(domain, 1, 250).catch(() => null)]);
+      const handles = new Set(); for (const t of terms) { if (t !== terms[0] || !o.within) handles.add(handleOf(t)); for (const h of collectionsFor(all, t, o.deep ? 4 : 3)) handles.add(h); }
+      const lists = await Promise.all([...[...handles].slice(0, o.deep ? 8 : 6).map(h => collection(domain, h).catch(() => null)), products(domain, 1, 250).catch(() => null)]);
       const seen = new Set(), items = [];
       for (const p of lists.flat()) if (p && !seen.has(p.key)) { seen.add(p.key); items.push(p); }
-      return (o.match || localMatch)(items, q).slice(0, 60);
+      return (o.match || localMatch)(items, q).slice(0, o.max || 60);
     }
     async function storeSearch(domain, q, limit = 10, o = {}) {
       q = String(q || '').trim().slice(0, 80); if (!q) return [];
+      // 1.10.5: o.deep (the search box on a store's own page): the store's whole catalogue, never only what was shown;
+      // its own search (the app) and its collections and product list, together, up to 120 products
+      if (o.deep) {
+        const [a, b] = await Promise.all([suggest ? storeSearch(domain, q, limit, { ...o, deep: false }).catch(() => []) : [], listSearch(domain, q, { ...o, max: 120 }).catch(() => [])]);
+        const seen = new Set(), out = [];
+        for (const p of [...(a || []), ...(b || [])]) if (p && !seen.has(p.key)) { seen.add(p.key); out.push(p); }
+        return out;
+      }
       if (!suggest) return listSearch(domain, q, o);
       const r = await cached(`s3:${domain}:${q.toLowerCase()}:${limit}`, TTL.search, async () => {
         const j = await get(domain, `/search/suggest.json?q=${encodeURIComponent(q)}&resources[type]=product&resources[limit]=${limit}`, 7000, true);

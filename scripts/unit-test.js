@@ -589,6 +589,10 @@ async function bestAndPages() {
   ok(ad.length >= 3 && ad.every(p => /adidas/i.test(p.title)) && ad.some(p => /Adizero/.test(p.title)), `web search: a brand spread over a store's collections is found (${ad.map(p => p.title).join(', ')})`);
   const pr = await c2.storeSearch('split.com', 'adidas predator', 10, { brands: ['adidas'] });
   ok(pr.length && /Predator/.test(pr[0].title), 'web search: a brand and a model find the model in the brand\'s collections');
+  // 1.10.5: a store's own search box: the whole catalogue (deep), one typo forgiven, nothing needs loading first
+  const SR2 = require('../src/search');
+  const deep = await c2.storeSearch('split.com', 'addidas', 10, { deep: true, within: 'Boots', brands: [], match: (items, x) => SR2.rank(items, x) });
+  ok(deep.length >= 3 && deep.every(p => /adidas/i.test(p.title)), `store search: "addidas" (a typo) finds the store's adidas without loading its pages (${deep.length})`);
 }
 
 // 1.7.1: search (src/search.js): normalising, ranking, dedupe, the store pool, filters and the fan out
