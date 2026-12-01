@@ -496,8 +496,10 @@ T('search', () => {
   const stores = [{ domain: 'f.com', cat: 'home', shopify: true }, ...Array.from({ length: 30 }, (_, i) => ({ domain: 'shoe' + i + '.com', cat: 'shoes', shopify: true })), ...Array.from({ length: 30 }, (_, i) => ({ domain: 'home' + i + '.com', cat: 'home', shopify: true })), { domain: 'nosh.com', cat: 'shoes' }];
   const pool = SR.pickStores(stores, 'running shoes', { favs: ['f.com'], kindOf: (x) => TA.kindOf({ title: x }).kind, related: TA.related, n: 20 });
   ok(pool.length === 20 && pool[0] === 'f.com', `pool: capped, followed stores first (${pool.length})`);
-  ok(pool.filter(x => x.startsWith('shoe')).length >= 11 && !pool.includes('nosh.com'), 'pool: mostly stores in the query\'s category, Shopify only');
-  ok(pool.some(x => x.startsWith('home')), 'pool: a spread of other stores too');
+  ok(pool.filter(x => x.startsWith('shoe')).length === 19 && !pool.includes('nosh.com'), 'pool: then the stores in the query\'s category, Shopify only');
+  const pool2 = SR.pickStores(stores, 'running shoes', { kindOf: (x) => TA.kindOf({ title: x }).kind, related: TA.related, n: 40 });
+  ok(pool2.slice(0, 30).every(x => x.startsWith('shoe')) && pool2.slice(30).every(x => !x.startsWith('shoe')), 'pool: ranked by relevance, the rest after (never at random)');
+  eq(SR.pickStores(stores, 'running shoes', { kindOf: (x) => TA.kindOf({ title: x }).kind, related: TA.related, n: 40 }), pool2, 'pool: the same query picks the same stores');
   const f = [P('A', { price: 30, compare: 60 }), P('B', { price: 10 }), P('C', { price: 20, available: false, compare: 25 })];
   eq(SR.apply(f, {}, 'low').map(p => p.title), ['B', 'C', 'A'], 'sort: price, low');
   eq(SR.apply(f, {}, 'high').map(p => p.title), ['A', 'C', 'B'], 'sort: price, high');
@@ -505,7 +507,55 @@ T('search', () => {
   eq(SR.apply(f, { sale: true, stock: true }).map(p => p.title), ['A'], 'filter: on sale and in stock');
   eq(SR.apply(f, { min: 15, max: 25 }).map(p => p.title), ['C'], 'filter: a price band');
   eq(SR.priceBands([5, 10, 20, 30, 45, 60, 90, 120, 200]).length, 3, 'price bands from what came back');
-  ok(SR.related('blue running shoes', { kindOf: (x) => TA.kindOf({ title: x }).kind, relatedKinds: TA.related }).includes('sneakers'), 'related searches for an empty result');
+});
+// 1.9.2: search that works (the owner: "fix the search cuz it definitely doesn't work"): brands, the store plan,
+// exact model numbers, one typo, the same product at two stores once, suggestions only from real titles
+T('search 1.9.2', () => {
+  const SR = require('../src/search'), TA = require('../src/taste'), ST = require('../src/stores');
+  const KO = { kindOf: (x) => TA.kindOf({ title: x }).kind, related: TA.related, cats: ST.CATEGORIES };
+  // brands
+  const b = SR.brandsIn('nike mind 001', ST.STORES);
+  ok(b.brands.length === 1 && b.brands[0].name === 'nike' && b.brands[0].domain === 'nike.com' && b.brands[0].cats.includes('shoes'), 'brand: "nike" is Nike, the store and the categories that sell it');
+  eq(b.rest, 'mind 001', 'brand: the rest of the query without the brand words');
+  eq(SR.brandsIn('New Balance 550', ST.STORES).brands.map(x => x.name), ['new balance'], 'brand: two-word brands');
+  eq(SR.brandsIn('New Balance 550', ST.STORES).rest, '550', 'brand: a model number is what is left');
+  const ab = SR.brandsIn('allbirds wool runner', ST.STORES).brands[0];
+  ok(ab && ab.domain === 'allbirds.com' && ab.shopify, 'brand: a store in the directory is a brand too (Allbirds, on Shopify)');
+  eq(SR.brandsIn('black linen dress', ST.STORES).brands, [], 'brand: plain words are not brands');
+  eq(SR.brandsIn('mind 001', ST.STORES).brands, [], 'brand: nor numbers or words like "mind"');
+  // the plan
+  const pn = SR.plan(ST.STORES, 'nike mind 001', { ...KO, known: { nike: ['undefeated.com', 'kith.com'] }, n: 150 });
+  ok(pn.domains.length === 150 && pn.domains.slice(0, 2).sort().join() === 'kith.com,undefeated.com', `plan: up to 150 stores, the stores known to sell the brand first (${pn.domains.slice(0, 3).join(', ')})`);
+  const cats = new Set(pn.domains.slice(0, 60).map(d => ST.STORES.find(s => s.domain === d).cat));
+  ok([...cats].every(c => ['shoes', 'sport', 'fashion'].includes(c)), `plan: then the categories that sell the brand (${[...cats].join(', ')})`);
+  ok(pn.domains.every(d => ST.STORES.find(s => s.domain === d).shopify), 'plan: Shopify stores only');
+  const pa = SR.plan(ST.STORES, 'allbirds wool runner', KO);
+  eq(pa.domains[0], 'allbirds.com', "plan: the brand's own Shopify store first");
+  eq(SR.queriesFor(pa, 'allbirds.com'), ['wool runner', 'allbirds wool runner'], 'plan: the brand store is asked without its own name first');
+  eq(SR.queriesFor(pn, 'kith.com'), ['nike mind 001', 'mind 001'], 'plan: other stores get the whole query, then without the brand');
+  eq(SR.queriesFor(SR.plan(ST.STORES, 'linen shirt', KO), 'x.com'), ['linen shirt'], 'plan: no brand, one query');
+  const lamp = SR.plan(ST.STORES, 'table lamp', KO).domains.slice(0, 20).map(d => ST.STORES.find(s => s.domain === d).cat);
+  ok(lamp.filter(c => c === 'home').length >= 15, `plan: "table lamp" asks home stores first (${lamp.join(',')})`);
+  // learning which stores sell a brand, on this device
+  const mem = SR.learn({}, [{ vendor: 'Nike', domain: 'a.com', store: 'A' }, { vendor: 'Nike', domain: 'a.com', store: 'A' }, { vendor: 'B Store', domain: 'b.com', store: 'B Store' }]);
+  ok(mem.nike['a.com'] === 2 && !mem['b store'], "learn: brands each store sold (not a store's own name)");
+  ok(SR.stockists(mem, [{ name: 'nike' }])['a.com'] === 2, 'learn: read back for a brand');
+  // ranking
+  const P = (title, o = {}) => ({ key: (o.domain || 'a.com') + '/' + title.toLowerCase().replace(/\W+/g, '-'), domain: o.domain || 'a.com', store: o.store || 'A', title, vendor: o.vendor || '', type: '', tags: [], price: o.price || 100, image: 'x.jpg', available: true, currency: 'USD' });
+  const items = [P('Nike Mind 002 Flyknit - Black', { vendor: 'Nike' }), P('Mind 0012 Candle'), P('Mind 001 - Sail', { vendor: 'Nike', domain: 'k.com', store: 'Kith' }), P('Nike Mind 001 - Black', { vendor: 'Nike' }), P('Linen Shirt')];
+  const r = SR.rank(items, 'nike mind 001');
+  eq(r.slice(0, 2).map(p => p.title).sort(), ['Mind 001 - Sail', 'Nike Mind 001 - Black'], 'rank: every word first (the brand may be the vendor)');
+  eq(r.full, 2, 'rank: the list says how many have every word');
+  ok(r[2] && r[2].title === 'Nike Mind 002 Flyknit - Black' && !r.some(p => /0012|Linen/.test(p.title)), 'rank: a model number matches exactly ("002" is a close match after, "0012" is not "001")');
+  ok(SR.near('sneakers', 'snekers') && SR.near('hoodie', 'hoodei') && !SR.near('001', '002') && !SR.near('lamp', 'lamb'), 'one typo in longer words, never in numbers or short words');
+  ok(SR.rank([P('Leather Sneakers')], 'lether sneakers').length === 1, 'rank: a typo still finds it');
+  const dup = SR.rank([P('Nike Mind 001 - Sail', { vendor: 'Nike', domain: 'a.com', store: 'A' }), P('Nike Mind 001 - Sail', { vendor: 'Nike', domain: 'b.com', store: 'B', price: 120 }), P('Gift Card', { domain: 'a.com' }), P('Gift Card', { domain: 'b.com', store: 'B' })], 'nike mind 001 sail');
+  ok(dup.length === 1 && dup[0].also === 1, 'dedupe: the same branded product at two stores shows once, with the other store counted');
+  ok(SR.rank([P('Gift Card', { domain: 'a.com' }), P('Gift Card', { domain: 'b.com', store: 'B' })], 'gift card').length === 2, "dedupe: two stores' own unbranded products stay two");
+  // suggestions: real titles only
+  const sg = SR.suggest('nike mind 001', items);
+  ok(sg.length >= 1 && sg.every(x => /mind/.test(x)) && !sg.some(x => /squishy|linen|candle/.test(x)), `suggest: from close product titles (${sg.join(', ')})`);
+  eq(SR.suggest('nike mind 001', []), [], 'suggest: nothing came back, nothing suggested (no old searches, no guesses)');
 });
 // 1.7.3 Switch from Shop (src/shopimport.js): the extractors on realistic, made-up pages (src/selftest/shop-*.html, store-*.html)
 T('switch from shop', () => {
@@ -539,6 +589,15 @@ async function searchFanOut() {
   ok(peak === 2, `fan out: at most conc stores at once (${peak})`);
   ok(order[0][0] !== 'a' && order.length === 6 && order[5][1] === 6, 'fan out: answers stream in as each store answers, not in order');
   ok(all.length === 5, 'fan out: a store that fails is skipped');
+  // 1.9.2: waves, the live "asking" count, an early stop once enough has come back, and cancel
+  const D = Array.from({ length: 40 }, (_, i) => 's' + i), seen = []; live = 0; peak = 0;
+  const run2 = SR.fanOut({ q: 'x', domains: D, conc: 8, ask: async (d) => { live++; peak = Math.max(peak, live); await new Promise(r => setTimeout(r, 3)); live--; return [{ key: d }]; }, enough: (got, n) => n >= 12, onStore: (items, info) => seen.push(info) });
+  const all2 = await run2.done;
+  ok(peak === 8 && seen[0].asking > 0, `fan out: asks in waves of conc, and says how many it is asking (${seen[0].asking})`);
+  ok(seen.length === 12 && seen[11].done && all2.length < 40, `fan out: stops early once enough is in, the last answer says done (${seen.length} answers)`);
+  const seen3 = []; const run3 = SR.fanOut({ q: 'x', domains: D, conc: 4, ask: async () => { await new Promise(r => setTimeout(r, 5)); return [{}]; }, onStore: (i, info) => seen3.push(info) });
+  run3.cancel(); await run3.done;
+  ok(seen3.length === 0, 'fan out: a new search cancels the old one, nothing more is reported');
 }
 
 asyncTests().then(() => searchFanOut()).catch(e => { fail++; console.log('FAIL [shopify client] threw ' + e.stack); }).then(() => ratesTests()).catch(e => { fail++; console.log('FAIL [rates] threw ' + e.stack); }).then(() => {

@@ -127,12 +127,19 @@
     shopStore: async (domain, page = 1) => { if (!shopifyStore(domain)) throw new Error('Not a Shopify store'); const items = await shop.products(domain, Math.max(1, page | 0), 30); return { items: items || [], more: !!(items && items.length >= 30), failed: !items }; },
     shopProduct: async (domain, handle) => (shopifyStore(domain) ? shop.product(domain, String(handle || '')) : null),
     shopSearch: async (q, domain) => { q = String(q || '').trim().slice(0, 80); if (!q) return []; if (domain) return shopifyStore(domain) ? shop.storeSearch(domain, q) : []; return shop.search(q, SH.searchOrder(ST.STORES, favs(), 8), 4); },
-    // 1.7.1: search many stores at once, the same way as the app (src/search.js); each store's answer is emitted as it arrives
+    // 1.7.1: search many stores at once, the same way as the app (src/search.js); each store's answer is emitted as it
+    // arrives. 1.9.2: the same plan as the app (brand words, stores chosen by relevance, waves, an early stop). A browser
+    // cannot use a store's own search (search/suggest.json sends no CORS headers), so each store's newest 250 products
+    // and, for a brand, its brand collection (/collections/nike/products.json, which does) are searched here instead;
+    // up to 72 stores, 12 at a time.
     shopSearchAll: async (q, id) => { q = String(q || '').trim().slice(0, 80); if (webSearch) webSearch.cancel(); if (!q) return { total: 0 };
-      const SR = window.DropSearch, P = sets().personalise ? taste.profile() : null;
-      const domains = SR.pickStores(ST.STORES.filter(s => !skip.has(new URL(SH.baseOf(s.domain)).hostname)), q, { favs: favs(), tasteCats: P ? TA.top(P.cats, 3) : [], kindOf: (x) => TA.kindOf({ title: x }).kind, related: TA.related, cats: ST.CATEGORIES, n: 36 });
-      const run = webSearch = SR.fanOut({ q, domains, conc: 6, ask: (d, qq) => shop.storeSearch(d, qq, 10), onStore: (items, info) => emit('search:batch', { id: String(id || ''), items, ...info, done: info.answered >= info.total }) });
-      run.done.then(() => { if (webSearch === run) webSearch = null; }).catch(() => {}); return { total: domains.length, domains }; },
+      const SR = window.DropSearch, P = sets().personalise ? taste.profile() : null, mem = ls.get('stockists', {});
+      const plan = SR.plan(ST.STORES.filter(s => !skip.has(new URL(SH.baseOf(s.domain)).hostname)), q, { favs: favs(), tasteCats: P ? TA.top(P.cats, 3) : [], kindOf: (x) => TA.kindOf({ title: x }).kind, related: TA.related, cats: ST.CATEGORIES, mem, known: window.DROP_STOCKISTS || null, n: 72 });
+      const brands = plan.brands.map(b => b.name);
+      const run = webSearch = SR.fanOut({ q, domains: plan.domains, conc: 12, enough: SR.enoughOf(q, { min: 24 }),
+        ask: (d) => SR.askEach((dd, qq) => shop.storeSearch(dd, qq, 10, { brands, match: (items, x) => SR.rank(items, x) }), d, SR.queriesFor(plan, d)),
+        onStore: (items, info) => { if (items.length) ls.set('stockists', SR.learn(ls.get('stockists', {}), items)); emit('search:batch', { id: String(id || ''), items, ...info }); } });
+      run.done.then(() => { if (webSearch === run) webSearch = null; }).catch(() => {}); return { total: plan.domains.length, rest: plan.rest, brands }; },
     shopSave: async (p, variant, collection) => { if (!p || !p.handle || !ST.STORES.some(s => s.shopify && SH.baseOf(s.domain) === p.base)) throw new Error('Not a store product'); return saveProduct(SH.toSaved(p, variant), collection || ''); },
     shopBuy: async (base, variant, qty) => { if (!ST.STORES.some(s => s.shopify && SH.baseOf(s.domain) === base)) throw new Error('Not a store'); open(SH.cartURL(base, variant, qty)); return 0; },
     updState: async () => ({ status: 'idle' }), updCheck: nothing, updInstall: nothing, updCancel: nothing, appearance: nothing,

@@ -651,23 +651,36 @@ h('shop:search', async (q, domain) => {
   if (domain) return shopifyStore(domain) ? shop.storeSearch(domain, q, 10) : [];
   return shop.search(q, SH.searchOrder(ST.STORES, favDoc.get(), 12), 4);
 });
-// 1.7.1: search that finds real products: about 48 stores at once (followed, then the query's own categories, then
-// what the person shops, then a spread), eight at a time; each store's answer goes to the window as it arrives
-// ('search:batch'), and the renderer ranks, filters and sorts. A new search stops the one before.
+// 1.7.1: search that finds real products, streamed to the window as each store answers ('search:batch'); the renderer
+// ranks, filters and sorts. 1.9.2 (the owner: "fix the search cuz it definitely doesn't work"): a plain product search
+// with the smarts underneath (src/search.js): the query's brand words are read ("nike mind 001" = Nike + "mind 001"),
+// up to 150 Shopify stores are chosen by relevance (the brand's own store, stores known to sell that brand from
+// src/stockists.json and from earlier searches, the query's and the brand's categories, followed stores, taste, how
+// well known), asked 24 at a time in that order, each with the whole query and then without the brand words, and the
+// search stops once 60 products with every word are in. A new search stops the one before.
 let searchRun = null;
-const searchPool = (q, n = 48) => {
+let stockKnown = null;
+const stockistsKnown = () => stockKnown || (stockKnown = (() => { try { return require('./stockists.json'); } catch { return {}; } })());
+const memFile = () => path.join(app.getPath('userData'), 'search-stockists.json');
+let searchMem = null, memT = 0;
+const memGet = () => searchMem || (searchMem = (() => { try { return JSON.parse(fs.readFileSync(memFile(), 'utf8')) || {}; } catch { return {}; } })());
+const memLearn = (items) => { if (!items || !items.length) return; SR.learn(memGet(), items); clearTimeout(memT); memT = setTimeout(() => fs.promises.writeFile(memFile(), JSON.stringify(searchMem)).catch(() => {}), 2000); };
+const searchPlan = (q, n = 150) => {
   const P = S().personalise ? taste.profile() : null;
-  return SR.pickStores(ST.STORES, q, { favs: favDoc.get(), tasteCats: P ? TA.top(P.cats, 3) : [], kindOf: (x) => TA.kindOf({ title: x }).kind, related: TA.related, cats: ST.CATEGORIES, n });
+  return SR.plan(ST.STORES, q, { favs: favDoc.get(), tasteCats: P ? TA.top(P.cats, 3) : [], kindOf: (x) => TA.kindOf({ title: x }).kind, related: TA.related, cats: ST.CATEGORIES, mem: memGet(), known: stockistsKnown(), n });
 };
 h('shop:searchAll', (q, id) => {
   q = String(q || '').trim().slice(0, 80); id = String(id || '');
   if (searchRun) searchRun.cancel();
   if (!q) return { total: 0 };
-  const domains = searchPool(q), wc = win && win.webContents;
+  const plan = searchPlan(q), wc = win && win.webContents;
   const send = (d) => { if (wc && !wc.isDestroyed()) wc.send('search:batch', d); };
-  const run = searchRun = SR.fanOut({ q, domains, conc: 8, ask: (d, qq) => shop.storeSearch(d, qq, 10), onStore: (items, info) => send({ id, items, ...info, done: info.answered >= info.total }) });
+  const brands = plan.brands.map(b => b.name);
+  const run = searchRun = SR.fanOut({ q, domains: plan.domains, conc: 24, enough: SR.enoughOf(q),
+    ask: (d) => SR.askEach((dd, qq) => shop.storeSearch(dd, qq, 10, { brands, match: (items, x) => SR.rank(items, x) }), d, SR.queriesFor(plan, d)),
+    onStore: (items, info) => { memLearn(items); send({ id, items, ...info }); } });
   run.done.then(() => { if (searchRun === run) searchRun = null; }).catch(() => {});
-  return { total: domains.length, domains };
+  return { total: plan.domains.length, rest: plan.rest, brands };
 });
 // 1.7.3 Switch from Shop (src/shopimport.js): Drop opens shop.app (or a Shopify store's /account page) in its own
 // browser, the person signs in there themselves, and Drop reads their own orders, followed stores and saved items from

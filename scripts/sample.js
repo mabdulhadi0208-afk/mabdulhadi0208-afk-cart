@@ -46,15 +46,28 @@ function seed(prof, base) {
 module.exports = { PICS, svg, seed };
 
 // a fake Shopify store for screenshots and the performance check: a few products per store, drawn pictures
-const NAMES = [['Linen Overshirt', 'Shirts', 'bag', 68, 85], ['Everyday Runner', 'Shoes', 'shoe', 98, 0], ['Glow Serum', 'Skincare', 'mug', 34, 0], ['Arc Table Lamp', 'Lighting', 'lamp', 149, 189], ['Studio Headphones', 'Audio', 'phones', 199, 249], ['Potted Fig Tree', 'Plants', 'plant', 42, 0], ['Leather Weekender', 'Bags', 'bag', 210, 0], ['Stoneware Mug Set', 'Kitchen', 'mug', 38, 46], ['Trail Sneaker', 'Shoes', 'shoe', 120, 150], ['Desk Lamp Mini', 'Lighting', 'lamp', 59, 0]];
-function fakeShopify(base, host, pathname) {
+const NAMES = [['Linen Overshirt', 'Shirts', 'bag', 68, 85], ['Everyday Runner', 'Shoes', 'shoe', 98, 0], ['Glow Serum', 'Skincare', 'mug', 34, 0], ['Arc Table Lamp', 'Lighting', 'lamp', 149, 189], ['Studio Headphones', 'Audio', 'phones', 199, 249], ['Potted Fig Tree', 'Plants', 'plant', 42, 0], ['Leather Weekender', 'Bags', 'bag', 210, 0], ['Stoneware Mug Set', 'Kitchen', 'mug', 38, 46], ['Trail Sneaker', 'Shoes', 'shoe', 120, 150], ['Desk Lamp Mini', 'Lighting', 'lamp', 59, 0],
+  // 1.9.2: branded pieces, so a brand search ("nike mind 001") has something to find in a few of the fake stores
+  ['Nike Mind 001 Slide', 'Shoes', 'shoe', 95, 0, 'Nike'], ['Nike Mind 002 Slide', 'Shoes', 'shoe', 110, 0, 'Nike'], ['Air Max 90', 'Shoes', 'shoe', 140, 160, 'Nike']];
+function fakeShopify(base, host, pathname, query = null) {
   let h = 0; for (const c of host) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  const product = (i) => { const [n, type, pic, price, cmp] = NAMES[(h + i * 3) % NAMES.length]; return { id: 1000 + i, title: n, handle: n.toLowerCase().replace(/ /g, '-'), body_html: `<p>${n}, made to last. Free returns within 30 days.</p><ul><li>Designed in house</li><li>Ships in 2 days</li></ul>`, vendor: '', product_type: type,
+  // branded pieces come in a colourway per store, so a brand search shows a range rather than one piece
+  const COLS = ['Sail', 'Black', 'Pink Smoke', 'Mineral Slate', 'Light Bone', 'Team Red'];
+  const product = (i) => { const [n0, type, pic, price, cmp, vendor = ''] = NAMES[(h + i * 3) % NAMES.length]; const n = vendor ? n0 + ' ' + COLS[(h >>> 3) % COLS.length] : n0; return { id: 1000 + i, title: n, handle: n.toLowerCase().replace(/ /g, '-'), body_html: `<p>${n}, made to last. Free returns within 30 days.</p><ul><li>Designed in house</li><li>Ships in 2 days</li></ul>`, vendor, product_type: type,
     options: [{ name: 'Size', values: ['S', 'M', 'L', 'XL'] }], images: [{ id: 1, src: `${base}/pic/${pic}.svg` }, { id: 2, src: `${base}/pic/${NAMES[(h + i) % NAMES.length][2]}.svg` }],
     variants: ['S', 'M', 'L', 'XL'].map((s, k) => ({ id: 50000 + i * 10 + k, title: s, option1: s, price: String(price), compare_at_price: cmp ? String(cmp) : null, available: k !== 3 })) }; };
   if (pathname === '/products.json') return { products: [0, 1, 2, 3, 4, 5].map(product) };
   if (pathname === '/meta.json') return { currency: ['USD', 'GBP', 'EUR', 'USD'][h % 4] }; // a mix, so screenshots show converted prices
-  if (pathname === '/search/suggest.json') return { resources: { results: { products: [0, 1, 2].map(product).map(p => ({ ...p, price: p.variants[0].price, image: p.images[0].src, type: p.product_type })) } } };
+  // 1.9.2: the fake search answers like a real store: products with any of the words (title, type or brand), or the
+  // first three when there is no query (the shots and perf ask without one)
+  if (pathname === '/search/suggest.json') {
+    const ws = String(query && query.get('q') || '').toLowerCase().split(/\s+/).filter(Boolean).map(w => w.replace(/s$/, ''));
+    const all = [0, 1, 2, 3, 4, 5].map(product), hit = ws.length ? all.filter(p => ws.some(w => (p.title + ' ' + p.product_type + ' ' + p.vendor).toLowerCase().includes(w))) : all.slice(0, 3);
+    return { resources: { results: { products: hit.map(p => ({ ...p, price: p.variants[0].price, image: p.images[0].src, type: p.product_type })) } } };
+  }
+  // a brand's collection (the web search reads these): the products of that brand
+  const c = /^\/collections\/([\w-]+)\/products\.json$/.exec(pathname);
+  if (c) { const l = [0, 1, 2, 3, 4, 5].map(product).filter(p => p.vendor.toLowerCase().replace(/\W+/g, '-') === c[1]); return l.length ? { products: l } : null; }
   const m = /^\/products\/([\w-]+)\.json$/.exec(pathname);
   if (m) { const p = [0, 1, 2, 3, 4, 5].map(product).find(x => x.handle === m[1]); return p ? { product: p } : null; }
   return null;
@@ -67,7 +80,7 @@ function hook(srv, base) {
     const u = new URL(req.url, 'http://x');
     const m = /^\/pic\/(\w+)\.svg$/.exec(u.pathname); if (m && PICS[m[1]]) { res.writeHead(200, { 'Content-Type': 'image/svg+xml' }); return res.end(svg(m[1])); }
     const s = /^\/fake\/([^/]+)(\/.*)$/.exec(u.pathname);
-    if (s) { const j = fakeShopify(base, s[1], s[2]); const ms = Number(process.env.DROP_FAKE_MS || 0); if (j && ms) { setTimeout(() => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(j)); }, ms); return; } if (j) { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify(j)); } res.writeHead(404); return res.end(); }
+    if (s) { const j = fakeShopify(base, s[1], s[2], u.searchParams); const ms = Number(process.env.DROP_FAKE_MS || 0); if (j && ms) { setTimeout(() => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(j)); }, ms); return; } if (j) { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify(j)); } res.writeHead(404); return res.end(); }
     orig(req, res);
   });
   process.env.DROP_SHOPIFY_BASE = base + '/fake';

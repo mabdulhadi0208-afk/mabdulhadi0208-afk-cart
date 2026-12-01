@@ -36,7 +36,8 @@ function server() {
       // kinds of things to learn from
       const flavor = [...m[1]].reduce((a, c) => a + c.charCodeAt(0), 0) % 3;
       const kinds = [null, ['Linen Table Lamp', 'Arc Floor Lamp', 'Lamps'], ['Heavyweight Hoodie', 'Zip Hoodie', 'Hoodies']][flavor];
-      const dress = (p, i) => (kinds ? { ...p, title: kinds[i % 2] + ' ' + (i + 1), product_type: kinds[2] } : p);
+      // 1.9.2: each fake store is its own brand (vendor), so search does not take their pieces for one product sold twice
+      const dress = (p, i) => ({ ...(kinds ? { ...p, title: kinds[i % 2] + ' ' + (i + 1), product_type: kinds[2] } : p), vendor: 'Maker ' + [...m[1]].reduce((a, c) => a * 31 + c.charCodeAt(0) >>> 0, 7) });
       if (m[2] === '/products.json') return send(+u.searchParams.get('page') > 1 ? { products: [] } : { products: fx('shopify-products.json').products.map(dress) });
       if (m[2] === '/meta.json') return send(fx('shopify-meta.json'));
       // 1.7.1: the fake search answers like a real store (only what matches the words), and every fourth store has
@@ -297,8 +298,9 @@ async function run(ctx) {
   await T('views', async () => {
     for (const v of ['home', 'search', 'settings', 'stores', 'orders', 'saved', 'shop', 'home']) { await js(`window.__drop.go('${v}')`); await wait(250); }
     await js(`window.__drop.S.searchQ = 'linen throw'; window.__drop.S.view = 'search'; window.__drop.render()`);
-    const n = await waitFor(() => js(`document.querySelectorAll('.scard').length`), 4000, 'search cards');
-    check(n >= 3, `Search everywhere lists the web and the stores (${n})`);
+    // 1.9.2 (the owner: "just a normal search bar"): the search screen shows products only, no store cards or store search pages
+    await waitFor(() => js(`!!document.getElementById('sr-results')`), 4000, 'search results');
+    check(await js(`document.querySelectorAll('.scard, .srx-web, [data-open-all]').length === 0`), 'Search shows products only, no store cards or store search pages');
     await js(`void window.__drop.intro('whatsnew'); 1`); await wait(400);
     check(await js(`document.querySelectorAll('.in-card').length >= 3`), "What's new shows this version's items");
     await js(`document.querySelector('[data-intro-done]').click()`); await wait(700);

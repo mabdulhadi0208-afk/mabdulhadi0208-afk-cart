@@ -69,6 +69,10 @@ app.whenReady().then(async () => {
     await shot('order-details', [go('orders'), `window.__drop.openOrderSheet('o2')`]);
     await js(`window.__drop.closeSheet()`); await wait(500);
     await shot('search', [`window.__drop.S.srch = null; window.__drop.S.searchQ = 'lamp'; window.__drop.S.view = 'search'; window.__drop.render()`], 2500);
+    // 1.9.2: a brand search (exact model number first, close matches after) and the panel suggesting real product titles
+    await shot('search-brand', [`window.__drop.S.srch = null; window.__drop.S.searchQ = 'nike mind 001'; window.__drop.S.view = 'search'; window.__drop.render()`], 3500);
+    await shot('search-titles', [`document.getElementById('q-trig').click()`, `(() => { const q = document.getElementById('q'); q.value = 'nike'; q.dispatchEvent(new Event('input')); })()`], 600);
+    await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); document.getElementById('q').value = ''; 1`); await wait(300);
     await shot('settings', [go('settings')]);
     await shot('currency', [go('settings'), `void window.__drop.currencyPicker()`], 800);
     await js(`document.querySelector('[data-dlg]') && document.querySelector('[data-dlg]').click()`); await wait(400);

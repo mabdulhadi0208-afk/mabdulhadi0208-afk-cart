@@ -227,16 +227,37 @@
         return parseProduct(j.product, ctx);
       })) || null;
     }
-    async function storeSearch(domain, q, limit = 10) {
+    // 1.9.2: a brand's collection (/collections/<brand>/products.json: most multi-brand stores keep one per brand, and
+    // it answers any site, so the web can search a store's Nike shoes, not just its newest 250 products)
+    async function collection(domain, handle, limit = 250) {
+      if (!/^[a-z0-9-]{2,60}$/.test(String(handle))) return null;
+      const v = await cached(`c:${domain}:${handle}:${limit}`, TTL.list, async () => {
+        const [j, ctx] = await Promise.all([get(domain, `/collections/${handle}/products.json?limit=${limit}`, 9000, true), ctxOf(domain)]);
+        if (!j) return j === null ? null : undefined;
+        const list = parseProducts(j, { ...ctx, descMax: 280 });
+        return list ? list.map(slim) : null;
+      });
+      return v || null;
+    }
+    const handleOf = (b) => String(b || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    // o.brands: brand names in the query (their collections are searched too); o.match(items, q): how products are
+    // matched without the store's own search (default localMatch: every word)
+    async function listSearch(domain, q, o = {}) {
+      const lists = await Promise.all([...(o.brands || []).slice(0, 2).map(b => collection(domain, handleOf(b)).catch(() => null)), products(domain, 1, 250).catch(() => null)]);
+      const seen = new Set(), items = [];
+      for (const p of lists.flat()) if (p && !seen.has(p.key)) { seen.add(p.key); items.push(p); }
+      return (o.match || localMatch)(items, q).slice(0, 40);
+    }
+    async function storeSearch(domain, q, limit = 10, o = {}) {
       q = String(q || '').trim().slice(0, 80); if (!q) return [];
-      if (!suggest) return localMatch(await products(domain, 1, 250) || [], q).slice(0, 40);
-      const r = await cached(`s:${domain}:${q.toLowerCase()}`, TTL.search, async () => {
+      if (!suggest) return listSearch(domain, q, o);
+      const r = await cached(`s:${domain}:${q.toLowerCase()}:${limit}`, TTL.search, async () => {
         const j = await get(domain, `/search/suggest.json?q=${encodeURIComponent(q)}&resources[type]=product&resources[limit]=${limit}`, 7000, true);
         if (!j) return j === null ? null : undefined;
         return parseSuggest(j, await ctxOf(domain));
       });
       // 1.7.1: a store without its search (suggest.json off) is searched in its product list instead
-      if (r === null && !(await isDead(domain))) return localMatch(await products(domain, 1, 250) || [], q).slice(0, 40);
+      if (r === null && !(await isDead(domain))) return listSearch(domain, q, o);
       return r || [];
     }
     // the feed: domains in order (followed stores first), a cursor into that list, a few products from each store
@@ -253,7 +274,7 @@
       const got = await Promise.all(domains.map(d => storeSearch(d, q, per).catch(() => [])));
       return interleave(got.map(g => (g || []).filter(p => p.image).slice(0, per)));
     }
-    return { meta, products, product, storeSearch, feed, search, isDead };
+    return { meta, products, product, collection, storeSearch, feed, search, isDead };
   }
   // list entries keep what a card and a first look need; the product page loads the rest
   const slim = (p) => ({ ...p, images: p.images.slice(0, 6), variants: p.variants.slice(0, 60) });

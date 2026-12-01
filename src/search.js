@@ -3,7 +3,14 @@
    that sell what the query names, then a spread of the rest), results stream in as each store answers, and the list
    is ranked by how well each product matches: every word in the title, in the same order, the product type and tags,
    then a sane price and a picture. The same product twice is shown once. Words are normalised (accents, case,
-   plurals) so "Sneakers", "sneaker" and "snéaker" find the same things. */
+   plurals) so "Sneakers", "sneaker" and "snéaker" find the same things.
+   1.9.2 (the owner: "fix the search cuz it definitely doesn't work"): a plain product search, smarter underneath. A
+   query that names a brand ("nike mind 001") is read as brand words plus the rest; the stores asked are chosen by
+   relevance (the brand's own store, stores that stocked that brand before, the query's categories and the brand's,
+   followed stores, what the person shops, then how well known a store is), never at random, and asked in waves of
+   about 24, up to about 150, stopping early once enough real matches are in. Words with digits ("001") match exactly,
+   other words also match with one typo; a product whose title or brand has every word comes first. The same product
+   at two stores shows once. Suggestions come only from real product titles that came back. */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.DropSearch = factory();
@@ -28,24 +35,55 @@
   }
   const toks = (s) => norm(s).split(' ').filter(Boolean).map(stem);
   // a query word matches a word in the text when they are equal, or the text word starts with it (3 letters or more)
-  const hit = (t, w) => t === w || (w.length >= 3 && t.startsWith(w));
+  // 1.9.2: a word with digits ("001", "550", "v2") only matches itself, so "Mind 001" never finds "Mind 0012"
+  const hasDigit = (w) => /\d/.test(w);
+  const hit = (t, w) => t === w || (!hasDigit(w) && w.length >= 3 && t.startsWith(w));
+  // one typo (a letter missing, extra, wrong or two swapped) in words of five letters or more, never with digits
+  function near(a, b) {
+    if (a === b) return true;
+    if (a.length < 5 || b.length < 5 || hasDigit(a) || hasDigit(b) || Math.abs(a.length - b.length) > 1) return false;
+    let i = 0, j = 0, d = 0;
+    while (i < a.length && j < b.length) {
+      if (a[i] === b[j]) { i++; j++; continue; }
+      if (++d > 1) return false;
+      if (a.length > b.length) i++; else if (b.length > a.length) j++;
+      else if (a[i + 1] === b[j] && a[i] === b[j + 1]) { i += 2; j += 2; } else { i++; j++; }
+    }
+    return d + (a.length - i) + (b.length - j) <= 1;
+  }
   const where = (words, w) => { for (let i = 0; i < words.length; i++) if (hit(words[i], w)) return i; return -1; };
+  const whereNear = (words, w) => { for (let i = 0; i < words.length; i++) if (near(words[i], w)) return i; return -1; };
 
   // ---------------------------------------------------------------- ranking
-  // the score of one product for a query; below 0 means it does not match
-  function score(p, q, T = terms(q)) {
-    if (!p || !T.length) return -1;
-    const title = toks(p.title), type = toks(p.type), tags = toks((p.tags || []).join(' ')), vendor = toks(p.vendor || p.store);
-    let s = 0, matched = 0, pos = [];
+  // the score of one product for a query; below 0 means it does not match. full(p, q) says whether every word is there.
+  function match(p, T) {
+    const title = toks(p.title), type = toks(p.type), tags = toks((p.tags || []).join(' ')), vendor = toks(p.vendor || ''), store = toks(p.store || '');
+    let s = 0, matched = 0, numMiss = 0, strong = 0; const pos = [];
     for (const w of T) {
       const i = where(title, w);
-      if (i >= 0) { s += 4; matched++; pos.push(i); continue; }
+      if (i >= 0) { s += 4; matched++; strong++; pos.push(i); continue; }
+      // the brand: "nike" finds a Kith product whose vendor is Nike
+      if (where(vendor, w) >= 0) { s += 3.5; matched++; strong++; continue; }
+      const f = whereNear(title, w);
+      if (f >= 0) { s += 3; matched++; strong++; pos.push(f); continue; }
       if (where(type, w) >= 0) { s += 2.5; matched++; continue; }
       if (where(tags, w) >= 0) { s += 1.5; matched++; continue; }
-      if (where(vendor, w) >= 0) { s += 1; matched++; continue; }
+      if (where(store, w) >= 0) { s += 1; matched++; continue; }
+      if (hasDigit(w)) numMiss++;
     }
-    if (!matched) return -1;
-    if (matched < T.length) { if (T.length > 1 && matched / T.length < 0.5) return -1; s -= 3 * (T.length - matched); }
+    return { s, matched, numMiss, strong, pos, title };
+  }
+  function score(p, q, T = terms(q)) {
+    if (!p || !T.length) return -1;
+    const m = match(p, T), title = m.title, pos = m.pos;
+    let s = m.s;
+    if (!m.matched) return -1;
+    if (m.matched < T.length) {
+      // a close match needs at least one word in the title or the brand (not just the store's name or a tag)
+      if ((T.length > 1 && m.matched / T.length < 0.5) || !m.strong) return -1;
+      // a model number that is not there is a different product ("Mind 002" is not "Mind 001")
+      s -= 3 * (T.length - m.matched) + 4 * m.numMiss;
+    }
     // the words in the same order, next to each other, at the head of the title
     if (pos.length > 1) { let inOrder = true, tight = true; for (let i = 1; i < pos.length; i++) { if (pos[i] <= pos[i - 1]) inOrder = false; if (pos[i] !== pos[i - 1] + 1) tight = false; } if (inOrder) s += 1.5; if (tight) s += 1.5; }
     if (pos.length && pos[0] === 0) s += 0.5;
@@ -61,23 +99,36 @@
     if (p.available === false) s -= 0.75;
     return s;
   }
-  // the same product shown once: the same store and handle, or the same title, store and price
+  const full = (p, q, T = terms(q)) => !!p && T.length > 0 && match(p, T).matched === T.length;
+  // the same product shown once: the same store and handle, or the same title, store and price; and (1.9.2) the same
+  // branded product at two stores (the same title and the same brand, when the brand is not the store itself: a Nike
+  // shoe at Kith and at Undefeated) shows once, the better ranked one, with `also` counting the other stores
   function dedupe(items) {
-    const seen = new Set(), out = [];
+    const seen = new Set(), brand = new Map(), out = [];
     for (const p of items) {
       if (!p) continue;
       const a = p.key || ((p.base || p.domain || '') + '/' + (p.handle || '')), b = norm(p.title) + '|' + norm(p.store || p.domain) + '|' + (p.price ?? '');
       if (seen.has(a) || seen.has(b)) continue;
-      seen.add(a); seen.add(b); out.push(p);
+      seen.add(a); seen.add(b);
+      const v = norm(p.vendor), st = norm(p.store);
+      if (v && v !== st && !st.includes(v) && toks(p.title).length >= 2) {
+        const c = norm(p.title) + '|' + v, i = brand.get(c);
+        if (i != null) { if (out[i].domain !== p.domain) out[i] = { ...out[i], also: (out[i].also || 0) + 1 }; continue; }
+        brand.set(c, out.length);
+      }
+      out.push(p);
     }
     return out;
   }
-  // rank: score, drop what does not match, best first (ties keep the order the stores answered in), then dedupe
+  // rank: score, drop what does not match, products with every word first, best first (ties keep the order the
+  // stores answered in), then dedupe. The list's `full` says how many at its head have every word.
   function rank(items, q) {
-    const T = terms(q); if (!T.length) return [];
-    const sc = items.map((p, i) => [score(p, q, T), i, p]).filter(x => x[0] >= 0);
-    sc.sort((a, b) => b[0] - a[0] || a[1] - b[1]);
-    return dedupe(sc.map(x => x[2]));
+    const T = terms(q); if (!T.length) { const e = []; e.full = 0; return e; }
+    const sc = items.map((p, i) => [score(p, q, T), i, p, full(p, q, T) ? 1 : 0]).filter(x => x[0] >= 0);
+    sc.sort((a, b) => b[3] - a[3] || b[0] - a[0] || a[1] - b[1]);
+    const head = dedupe(sc.filter(x => x[3]).map(x => x[2])), tail = dedupe(sc.filter(x => !x[3]).map(x => x[2]));
+    const out = dedupe([...head, ...tail]); out.full = head.length;
+    return out;
   }
 
   // ---------------------------------------------------------------- which stores
@@ -103,44 +154,177 @@
     for (const [id, name] of cats) { const n = toks(name + ' ' + id); if (T.some(w => n.some(t => hit(t, w)))) add(id); }
     return out;
   }
-  // the pool: followed stores, stores in the categories the person shops (taste), stores in the query's categories,
-  // then a spread over every category; Shopify stores only, at most n
-  function pickStores(stores, q, { favs = [], tasteCats = [], kindOf, related, cats = [], n = 48 } = {}) {
-    const sh = stores.filter(s => s.shopify);
-    const byCat = {}; for (const s of sh) (byCat[s.cat] = byCat[s.cat] || []).push(s.domain);
-    const want = catsFor(q, { kindOf, related, cats });
-    const out = [], put = (d) => { if (d && !out.includes(d) && out.length < n) out.push(d); };
-    favs.filter(d => sh.some(s => s.domain === d)).forEach(put);
-    // the query's own categories get most of the pool, the person's taste some, the rest a spread
-    const take = (list, k) => { let c = 0; for (const d of list) { if (out.length >= n || c >= k) break; if (!out.includes(d)) { put(d); c++; } } };
-    const qLists = want.map(c => byCat[c] || []);
-    const inter = (lists) => { const a = []; const L = lists.map(l => [...l]); while (L.some(l => l.length)) for (const l of L) if (l.length) a.push(l.shift()); return a; };
-    take(inter(qLists), want.length ? Math.round(n * 0.6) : 0);
-    take(inter(tasteCats.filter(c => !want.includes(c)).map(c => byCat[c] || [])), Math.round(n * 0.15));
-    take(inter(Object.keys(byCat).filter(c => !want.includes(c)).map(c => byCat[c])), n);
-    take(inter(qLists), n);
+  // ---------------------------------------------------------------- brands (1.9.2)
+  // brands people search by, and the directory categories that sell them. Stores in the directory count too (a query
+  // that names a store, "allbirds wool runner", is that store's brand).
+  const BRANDS = {
+    'nike': 'shoes sport fashion', 'jordan': 'shoes sport fashion', 'air jordan': 'shoes sport fashion', 'adidas': 'shoes sport fashion', 'yeezy': 'shoes fashion',
+    'new balance': 'shoes sport fashion', 'asics': 'shoes sport', 'puma': 'shoes sport fashion', 'reebok': 'shoes sport', 'vans': 'shoes fashion', 'converse': 'shoes fashion',
+    'salomon': 'shoes sport', 'hoka': 'shoes sport', 'on running': 'shoes sport', 'saucony': 'shoes sport', 'brooks': 'shoes sport', 'mizuno': 'shoes sport',
+    'birkenstock': 'shoes fashion', 'dr martens': 'shoes fashion', 'timberland': 'shoes fashion', 'ugg': 'shoes fashion', 'crocs': 'shoes fashion', 'clarks': 'shoes',
+    'veja': 'shoes fashion', 'onitsuka tiger': 'shoes fashion', 'under armour': 'sport fashion', 'lululemon': 'sport fashion', 'gymshark': 'sport fashion',
+    'the north face': 'sport fashion', 'north face': 'sport fashion', 'patagonia': 'sport fashion', 'arcteryx': 'sport fashion', 'columbia': 'sport fashion',
+    'carhartt': 'fashion', 'stussy': 'fashion', 'supreme': 'fashion', 'palace': 'fashion', 'champion': 'fashion sport', 'ralph lauren': 'fashion luxury', 'polo ralph lauren': 'fashion',
+    'levis': 'fashion', 'tommy hilfiger': 'fashion', 'calvin klein': 'fashion', 'lacoste': 'fashion', 'fear of god': 'fashion luxury', 'kith': 'fashion shoes',
+    'gucci': 'luxury fashion', 'prada': 'luxury fashion', 'balenciaga': 'luxury fashion', 'louis vuitton': 'luxury', 'dior': 'luxury beauty', 'chanel': 'luxury beauty',
+    'apple': 'tech', 'iphone': 'tech', 'airpods': 'tech', 'samsung': 'tech', 'sony': 'tech', 'bose': 'tech', 'beats': 'tech', 'anker': 'tech', 'logitech': 'tech', 'jbl': 'tech',
+    'nintendo': 'games tech', 'playstation': 'games tech', 'xbox': 'games tech', 'lego': 'kids', 'dyson': 'home tech', 'stanley': 'home sport', 'yeti': 'home sport',
+    'hydro flask': 'home sport', 'le creuset': 'home', 'casio': 'jewelry tech', 'g shock': 'jewelry', 'seiko': 'jewelry', 'rolex': 'jewelry luxury', 'pandora': 'jewelry',
+    'glossier': 'beauty', 'cerave': 'beauty health', 'the ordinary': 'beauty', 'fenty': 'beauty', 'rare beauty': 'beauty', 'olaplex': 'beauty', 'drunk elephant': 'beauty', 'sol de janeiro': 'beauty',
+  };
+  // words that are never a brand on their own, however a store is called
+  const GENERIC = new Set(['shop', 'store', 'the', 'new', 'sale', 'gift', 'gifts', 'home', 'black', 'white', 'blue', 'red', 'green', 'pink', 'gold', 'silver', 'organic', 'natural', 'kids', 'baby', 'men', 'mens', 'women', 'womens', 'mini', 'pro', 'max', 'one', 'air', 'original', 'classic', 'premium', 'best', 'love', 'life', 'style', 'studio', 'house', 'outlet', 'market', 'mind', 'shoe', 'shoes', 'bag', 'bags', 'lamp', 'tea', 'coffee', 'book', 'books', 'toy', 'toys', 'boots', 'jeans', 'socks', 'hats', 'watches', 'candles', 'running', 'wool', 'runner']);
+  // the directory's first block (hand-made, the best known stores) and then the Wikidata block; later ones were found
+  // by the scans. How well known a store is counts a little, after everything the query says.
+  const POPULAR = 893, KNOWN = 1687;
+  // the directory by name: normalised names (and the domain's first label) of one to three words -> stores, best known first
+  const nameIndex = new WeakMap();
+  function namesOf(stores) {
+    let ix = nameIndex.get(stores); if (ix) return ix;
+    ix = new Map();
+    stores.forEach((st, i) => {
+      const n = norm(String(st.name || '').replace(/\b(official|online|store|shop|inc|ltd|llc|co)\b\.?/gi, ' '));
+      const label = String(st.domain || '').replace(/^www\./, '').split('.')[0].replace(/-/g, ' ');
+      for (const k of new Set([n, norm(label)])) {
+        const w = k.split(' ');
+        if (!k || w.length > 3 || (w.length === 1 && (k.length < 3 || GENERIC.has(k) || /^\d+$/.test(k)))) continue;
+        if (!ix.has(k)) ix.set(k, []); ix.get(k).push(i);
+      }
+    });
+    nameIndex.set(stores, ix); return ix;
+  }
+  // what a query names: brands (with the directory store of that name, if there is one, and the categories that sell
+  // it), and the rest of the query without the brand words ("nike mind 001" -> nike + "mind 001")
+  function brandsIn(q, stores = []) {
+    const words = norm(q).split(' ').filter(Boolean), used = new Array(words.length).fill(false), out = [];
+    const ix = stores.length ? namesOf(stores) : new Map();
+    for (let len = Math.min(3, words.length); len >= 1; len--) {
+      for (let i = 0; i + len <= words.length; i++) {
+        if (used.slice(i, i + len).some(Boolean)) continue;
+        const k = words.slice(i, i + len).join(' ');
+        if (len === 1 && (GENERIC.has(k) || k.length < 3 || hasDigit(k))) continue;
+        const known = BRANDS[k] || BRANDS[k.replace(/ /g, '')];
+        // a store's name counts as a brand when the store is well known (the directory's first part), when the name is
+        // more than one word, or when it is a known brand; the best known store of that name wins
+        let st = null;
+        for (const si of ix.get(k) || ix.get(k.replace(/ /g, '')) || []) { if (len > 1 || known || si < POPULAR) { st = stores[si]; break; } }
+        if (!known && !st) continue;
+        for (let j = i; j < i + len; j++) used[j] = true;
+        out.push({ name: k, words: words.slice(i, i + len), cats: known ? known.split(' ') : [st.cat], domain: st ? st.domain : '', shopify: !!(st && st.shopify) });
+      }
+    }
+    return { brands: out, rest: words.filter((w, i) => !used[i]).join(' ') };
+  }
+  // the stores that stocked a brand before: learn(mem, items) remembers which stores answered with products of which
+  // brand (vendor), on this device only; stockists(mem, brands, known) reads it back as { domain: weight }, with
+  // `known` (src/stockists.json, from scripts/stores/vendors.py: brand -> the multi-brand stores that sell it, the
+  // biggest sellers first) as the starting point
+  function learn(mem, items, { max = 400, per = 40 } = {}) {
+    mem = mem || {};
+    for (const p of items || []) {
+      const v = norm(p && p.vendor); if (!v || v.length > 40 || !p.domain || v === norm(p.store)) continue;
+      const m = mem[v] = mem[v] || {}; m[p.domain] = Math.min(50, (m[p.domain] || 0) + 1);
+      const ks = Object.keys(m); if (ks.length > per) { ks.sort((a, b) => m[a] - m[b]); delete m[ks[0]]; }
+    }
+    const vs = Object.keys(mem); if (vs.length > max) for (const v of vs.slice(0, vs.length - max)) delete mem[v];
+    return mem;
+  }
+  function stockists(mem, brands, known = null) {
+    const out = {};
+    for (const b of brands || []) {
+      for (const [v, m] of Object.entries(mem || {})) if (v === b.name || v.startsWith(b.name + ' ')) for (const [d, n] of Object.entries(m)) out[d] = (out[d] || 0) + n;
+      const k = known && (known[b.name] || known[b.name.replace(/ /g, '')]);
+      if (Array.isArray(k)) k.forEach((d, i) => { out[d] = (out[d] || 0) + Math.max(1, 5 - i / 8); });
+    }
     return out;
   }
 
+  // ---------------------------------------------------------------- the plan (1.9.2): which stores, what to ask each
+  // ranked by relevance, never at random: the brand's own Shopify store; stores that stocked the brand before; store
+  // names that share the query's words; followed stores; the query's (and the brand's) categories; the categories the
+  // person shops (taste); then how well known. Shopify stores only, at most n.
+  function pickStores(stores, q, { favs = [], tasteCats = [], kindOf, related, cats = [], mem = null, known = null, n = 150, plan: pl = null } = {}) {
+    const P = pl || brandsIn(q, stores);
+    const want = catsFor(P.rest || q, { kindOf, related, cats });
+    for (const b of P.brands) for (const c of b.cats) if (!want.includes(c)) want.push(c);
+    const stock = stockists(mem, P.brands, known), T = terms(P.rest || q).filter(w => w.length >= 4 && !hasDigit(w));
+    const fav = new Set(favs), own = new Set(P.brands.filter(b => b.shopify).map(b => b.domain));
+    const scored = [];
+    stores.forEach((st, i) => {
+      if (!st.shopify) return;
+      let s = 0;
+      if (own.has(st.domain)) s += 1000;
+      if (stock[st.domain]) s += Math.min(80, 25 + 10 * stock[st.domain]);
+      if (T.length) { const nm = toks(st.name); if (T.some(w => nm.includes(w))) s += 40; }
+      if (fav.has(st.domain)) s += 60;
+      const ci = want.indexOf(st.cat); if (ci >= 0) s += Math.max(20, 45 - 8 * ci);
+      if (tasteCats.includes(st.cat)) s += 12;
+      s += i < POPULAR ? 18 : i < KNOWN ? 10 : 0;
+      scored.push([s, i, st.domain]);
+    });
+    scored.sort((a, b) => b[0] - a[0] || a[1] - b[1]);
+    return scored.slice(0, n).map(x => x[2]);
+  }
+  // the plan for one query: its brands, the rest, and the stores to ask, in order (asked in waves)
+  function plan(stores, q, o = {}) {
+    const P = brandsIn(q, stores);
+    return { q, brands: P.brands, rest: P.rest, domains: pickStores(stores, q, { ...o, plan: P }) };
+  }
+  // what to ask one store, in turn until one answers with something: the whole query, then without the brand words
+  // ("mind 001": a store's own search may not know the brand). The brand's own store is asked without them first.
+  function queriesFor(P, domain) {
+    const own = (P.brands || []).some(b => b.domain === domain), r = P.rest && P.rest !== norm(P.q) ? P.rest : '';
+    return [...new Set((own ? [r, P.q] : [P.q, r]).filter(Boolean))];
+  }
+  async function askEach(ask, domain, qs) {
+    for (const q of qs) { const got = (await ask(domain, q)) || []; if (got.length) return got; }
+    return [];
+  }
+
   // ---------------------------------------------------------------- the fan out
-  // ask every store (at most conc at a time); onStore(items, { domain, answered, total }) as each one answers, so the
-  // screen fills in as it goes. cancel() stops asking new stores. Resolves with everything that came back.
-  function fanOut({ q, domains, ask, conc = 8, onStore = () => {} }) {
-    let i = 0, answered = 0, stopped = false;
+  // ask the stores in waves (at most conc at a time, in the plan's order); onStore(items, { domain, answered, total,
+  // asking, done }) as each one answers, so the screen fills in as it goes. enough(all, answered) stops early once
+  // enough real matches are in (done is then true on that answer). cancel() stops asking (a new query): nothing more is
+  // reported. Resolves with everything that came back.
+  function fanOut({ q, domains, ask, conc = 24, onStore = () => {}, enough = null }) {
+    let i = 0, answered = 0, asking = 0, stopped = false, finished = false;
     const total = domains.length, all = [];
     const one = async () => {
-      while (!stopped && i < domains.length) {
+      while (!stopped && !finished && i < domains.length) {
         const d = domains[i++];
+        asking++;
         let got = [];
         try { got = (await ask(d, q)) || []; } catch { got = []; }
-        answered++;
-        if (stopped) return;
+        asking--; answered++;
+        if (stopped || finished) return;
         all.push(...got);
-        try { onStore(got, { domain: d, answered, total }); } catch {}
+        let done = answered >= total;
+        if (!done && enough) { try { if (enough(all, answered)) { done = true; finished = true; } } catch {} }
+        try { onStore(got, { domain: d, answered, total, asking: done ? 0 : asking + Math.min(conc - asking, domains.length - i), done }); } catch {}
       }
     };
     const done = Promise.all(Array.from({ length: Math.min(conc, total) }, one)).then(() => all);
     return { done, cancel: () => { stopped = true; } };
+  }
+  // stop early: at least a first wave asked, and plenty of products with every word
+  const enoughOf = (q, { want = 60, min = 48 } = {}) => (all, answered) => answered >= min && rank(all, q).full >= want;
+
+  // ---------------------------------------------------------------- suggestions (1.9.2)
+  // other searches to try, only from real product titles that came back (never recent searches or guesses): the
+  // heads of close titles ("Nike Mind 002 Flyknit - Black" -> "nike mind 002 flyknit"), closest first
+  function suggest(q, items, { n = 5 } = {}) {
+    const T = terms(q), nq = norm(q); if (!T.length) return [];
+    const seen = new Map();
+    for (const p of items || []) {
+      if (!p || !p.title) continue;
+      const head = norm(String(p.title).split(/ [-|–—(] |, /)[0]).split(' ').slice(0, 6).join(' ');
+      if (!head || head === nq || head.length < 3 || seen.has(head)) continue;
+      const words = toks(head), m = T.filter(w => words.some(t => hit(t, w) || near(t, w))).length;
+      if (m < Math.max(1, Math.ceil(T.length / 2))) continue;
+      const vend = norm(p.vendor), lead = vend && !head.startsWith(vend) && T.some(w => toks(vend).some(t => hit(t, w))) ? vend + ' ' : '';
+      seen.set(head, [m / T.length - words.length * 0.01, (lead + head).trim()]);
+    }
+    return [...new Set([...seen.values()].sort((a, b) => b[0] - a[0]).map(x => x[1]).filter(x => x !== nq))].slice(0, n);
   }
 
   // ---------------------------------------------------------------- filters, sort and facets (the results screen)
@@ -169,14 +353,5 @@
     for (const p of items) { if (p.cat) cats[p.cat] = (cats[p.cat] || 0) + 1; const d = p.domain; if (d) { stores[d] = stores[d] || { domain: d, name: p.store || d, n: 0 }; stores[d].n++; } }
     return { cats: Object.entries(cats).sort((a, b) => b[1] - a[1]), stores: Object.values(stores).sort((a, b) => b.n - a.n), sale: items.filter(onSale).length, stock: items.filter(p => p.available !== false).length };
   }
-  // when nothing is found: other things to try (related kinds, the query without its first word)
-  function related(q, { kindOf, relatedKinds } = {}) {
-    const out = [], T = norm(q).split(' ').filter(Boolean);
-    const kind = kindOf ? kindOf(q) : '';
-    if (kind && relatedKinds) for (const k of relatedKinds(kind)) if (out.length < 5) out.push(k);
-    if (T.length > 1) out.unshift(T.slice(1).join(' '), T[T.length - 1]);
-    return [...new Set(out.filter(x => x && x !== norm(q)))].slice(0, 6);
-  }
-
-  return { norm, stem, terms, score, dedupe, rank, catsFor, pickStores, fanOut, apply, priceBands, facets, onSale, dropPct, related, KIND_CAT };
+  return { norm, stem, terms, near, score, full, dedupe, rank, catsFor, BRANDS, brandsIn, learn, stockists, pickStores, plan, queriesFor, askEach, fanOut, enoughOf, suggest, apply, priceBands, facets, onSale, dropPct, KIND_CAT };
 });

@@ -46,6 +46,9 @@ const mods = ['carriers', 'stores', 'prices', 'orders'];
 let lib = `'use strict';\n// Drop ${version}: src/${mods.join('.js, src/')}.js for the browser (built by scripts/web/build.js)\n(function () {\n  const M = {};\n  const req = (n) => M[n.replace(/^\\.\\//, '').replace(/\\.js$/, '')];\n`;
 for (const m of mods) lib += `  (function () {\n    const module = { exports: {} }, exports = module.exports, require = req;\n${fs.readFileSync(path.join(root, 'src', m + '.js'), 'utf8')}\n    M['${m}'] = module.exports;\n  })();\n`;
 lib += `  window.DROP_SKIP = ${JSON.stringify(JSON.parse(fs.readFileSync(path.join(__dirname, 'redirects.json'), 'utf8')).filter(d => !(d in JSON.parse(fs.readFileSync(path.join(__dirname, 'redirect-hosts.json'), 'utf8')))))};\n  window.DROP_REDIRECT = ${fs.readFileSync(path.join(__dirname, 'redirect-hosts.json'), 'utf8').replace(/\s+/g, ' ').trim()}; // 1.7.1: where those stores redirect to, asked directly (their JSON there allows other sites)\n  window.DropLib = M;\n  window.DROP_VERSION = ${JSON.stringify(version)};\n  window.DROP_GOOGLE_WEB_CLIENT_ID = ${JSON.stringify(webClient)};\n  window.DROP_LOGOS = ${JSON.stringify(logos.map(f => f.slice(0, -5)))};\n})();\n`;
+// 1.9.2: which multi-brand stores sell which brands (src/stockists.json, scripts/stores/vendors.py), so search asks them first
+const stockFile = path.join(root, 'src', 'stockists.json');
+lib += `window.DROP_STOCKISTS = ${fs.existsSync(stockFile) ? fs.readFileSync(stockFile, 'utf8').trim() : '{}'};\n`;
 fs.writeFileSync(path.join(out, 'lib.js'), lib);
 
 // the page: the app's index.html with the web's head, its own scripts and a CSP that lets it reach the stores

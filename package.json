@@ -1,14 +1,14 @@
 {
   "name": "drop",
   "productName": "Drop",
-  "version": "1.9.1",
+  "version": "1.9.2",
   "description": "Drop: shop any store in the world, save anything and watch its price, and track every parcel from order to doorstep.",
   "main": "src/main.js",
   "author": "Drop",
   "license": "MIT",
   "scripts": {
     "start": "electron .",
-    "test": "node scripts/unit-test.js && node scripts/sounds-test.js && node scripts/sync-test.js && node scripts/smoke.js && node scripts/sync-e2e-run.js && node scripts/flow-run.js",
+    "test": "node scripts/unit-test.js && node scripts/search-test.js && node scripts/sounds-test.js && node scripts/sync-test.js && node scripts/smoke.js && node scripts/sync-e2e-run.js && node scripts/flow-run.js",
     "sync-test": "node scripts/sync-test.js && node scripts/sync-e2e-run.js",
     "flow": "node scripts/flow-run.js",
     "unit": "node scripts/unit-test.js",
