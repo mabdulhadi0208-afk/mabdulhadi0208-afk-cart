@@ -9,8 +9,8 @@
 //   product pictures (cdn.shopify)    from the cache once seen, at most 400 kept
 // No stale-forever: the browser checks this file on every visit; a new release installs beside the old one and takes
 // over when the old tabs are gone (it never swaps files under a page that is open), then drops the old caches.
-const VERSION = "1.10.6";
-const SHELL = ["./","app.css?v=1.10.6","web.css?v=1.10.6","account.css?v=1.10.6","lib.js?v=1.10.6","shopify.js?v=1.10.6","currency.js?v=1.10.6","taste.js?v=1.10.6","search.js?v=1.10.6","data.js?v=1.10.6","sync.js?v=1.10.6","shim.js?v=1.10.6","sync-web.js?v=1.10.6","jelly.js?v=1.10.6","uisounds.js?v=1.10.6","account.js?v=1.10.6","app.js?v=1.10.6","fonts/geist-ext.woff2","fonts/geist.woff2","fonts/instrument-serif-italic.woff2","fonts/instrument-serif.woff2","icon.png"];
+const VERSION = "1.10.7";
+const SHELL = ["./","app.css?v=1.10.7","web.css?v=1.10.7","account.css?v=1.10.7","lib.js?v=1.10.7","shopify.js?v=1.10.7","currency.js?v=1.10.7","taste.js?v=1.10.7","search.js?v=1.10.7","data.js?v=1.10.7","sync.js?v=1.10.7","shim.js?v=1.10.7","sync-web.js?v=1.10.7","jelly.js?v=1.10.7","uisounds.js?v=1.10.7","account.js?v=1.10.7","app.js?v=1.10.7","fonts/geist-ext.woff2","fonts/geist.woff2","fonts/instrument-serif-italic.woff2","fonts/instrument-serif.woff2","icon.png"];
 const CACHE = 'drop-shell-' + VERSION, PICS = 'drop-pics', PICS_MAX = 400;
 
 self.addEventListener('install', (e) => {
