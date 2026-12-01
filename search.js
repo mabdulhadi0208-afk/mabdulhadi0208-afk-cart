@@ -180,9 +180,10 @@
   // the directory by name: normalised names (and the domain's first label) of one to three words -> stores, best known first
   const nameIndex = new WeakMap();
   function namesOf(stores) {
-    let ix = nameIndex.get(stores); if (ix) return ix;
-    ix = new Map();
+    let ix = nameIndex.get(stores); if (ix && ix.n === stores.length) return ix;
+    ix = new Map(); ix.n = stores.length;
     stores.forEach((st, i) => {
+      if (st.mono) return; // 1.10: the big directory's small shops are not brands people search by
       const n = norm(String(st.name || '').replace(/\b(official|online|store|shop|inc|ltd|llc|co)\b\.?/gi, ' '));
       const label = String(st.domain || '').replace(/^www\./, '').split('.')[0].replace(/-/g, ' ');
       for (const k of new Set([n, norm(label)])) {
@@ -243,25 +244,47 @@
   // ranked by relevance, never at random: the brand's own Shopify store; stores that stocked the brand before; store
   // names that share the query's words; followed stores; the query's (and the brand's) categories; the categories the
   // person shops (taste); then how well known. Shopify stores only, at most n.
+  // 1.10: the directory can hold well over 100,000 stores, so the pool is scored over likely candidates only (the
+  // query's and brand's categories, the person's, stores by name, known stockists, followed stores, the best known),
+  // from indexes built once per directory (and again when the web adds a chunk)
+  const poolIndex = new WeakMap();
+  function indexOf(stores) {
+    let ix = poolIndex.get(stores); if (ix && ix.n === stores.length) return ix;
+    ix = { n: stores.length, sh: [], byCat: {}, byTok: new Map(), byDomain: new Map() };
+    stores.forEach((st, i) => {
+      if (!st.shopify) return;
+      ix.sh.push(i); (ix.byCat[st.cat] = ix.byCat[st.cat] || []).push(i); ix.byDomain.set(st.domain, i);
+      for (const w of new Set(String(st.name || '').toLowerCase().split(/[^a-z0-9]+/))) { if (w.length < 4) continue; const t = stem(w); const l = ix.byTok.get(t); if (l) l.push(i); else ix.byTok.set(t, [i]); }
+    });
+    poolIndex.set(stores, ix); return ix;
+  }
   function pickStores(stores, q, { favs = [], tasteCats = [], kindOf, related, cats = [], mem = null, known = null, n = 150, plan: pl = null } = {}) {
-    const P = pl || brandsIn(q, stores);
+    const P = pl || brandsIn(q, stores), ix = indexOf(stores);
     const want = catsFor(P.rest || q, { kindOf, related, cats });
     for (const b of P.brands) for (const c of b.cats) if (!want.includes(c)) want.push(c);
     const stock = stockists(mem, P.brands, known), T = terms(P.rest || q).filter(w => w.length >= 4 && !hasDigit(w));
     const fav = new Set(favs), own = new Set(P.brands.filter(b => b.shopify).map(b => b.domain));
+    // the candidates
+    const cand = new Set();
+    const addD = (d) => { const i = ix.byDomain.get(d); if (i != null) cand.add(i); };
+    own.forEach(addD); fav.forEach(addD); Object.keys(stock).forEach(addD);
+    const named = new Set(); for (const w of T) for (const i of ix.byTok.get(w) || []) { named.add(i); cand.add(i); }
+    for (const c of [...want, ...tasteCats]) for (const i of ix.byCat[c] || []) cand.add(i);
+    for (const i of ix.sh) { if (i >= KNOWN) break; cand.add(i); }
+    for (const i of ix.sh) { if (cand.size >= n) break; cand.add(i); }
     const scored = [];
-    stores.forEach((st, i) => {
-      if (!st.shopify) return;
+    for (const i of cand) {
+      const st = stores[i];
       let s = 0;
       if (own.has(st.domain)) s += 1000;
       if (stock[st.domain]) s += Math.min(80, 25 + 10 * stock[st.domain]);
-      if (T.length) { const nm = toks(st.name); if (T.some(w => nm.includes(w))) s += 40; }
+      if (named.has(i)) s += 40;
       if (fav.has(st.domain)) s += 60;
       const ci = want.indexOf(st.cat); if (ci >= 0) s += Math.max(20, 45 - 8 * ci);
       if (tasteCats.includes(st.cat)) s += 12;
       s += i < POPULAR ? 18 : i < KNOWN ? 10 : 0;
       scored.push([s, i, st.domain]);
-    });
+    }
     scored.sort((a, b) => b[0] - a[0] || a[1] - b[1]);
     return scored.slice(0, n).map(x => x[2]);
   }
