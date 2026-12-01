@@ -86,6 +86,8 @@ html = html.replace('  <script src="../taste.js"></script>\n', '');
 html = html.replace('  <script src="../search.js"></script>\n', '');
 html = html.replace('  <script src="../data.js"></script>\n', '');
 html = html.replace('<body>', '<body class="web">');
+// 1.10: every local script is asked for with the version (?v=), so a new release is never mixed with cached old files
+html = html.replace(/<script src="([\w.-]+\.js)"><\/script>/g, (m, f) => `<script src="${f}?v=${version}"></script>`);
 if (!html.includes('shim.js') || !html.includes('canonical')) throw new Error('index.html did not take the web head');
 fs.writeFileSync(path.join(out, 'index.html'), html);
 console.log(`built ${out}: ${logos.length} logos, Drop ${version}`);

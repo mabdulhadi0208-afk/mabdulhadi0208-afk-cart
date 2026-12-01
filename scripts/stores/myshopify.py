@@ -260,7 +260,7 @@ def verdict(r, CODES):
     name = LEGAL.sub('', re.sub(r'\s+', ' ', name.replace('|', ' '))).strip(' -.,:\'"')
     name = re.sub(r'\s*\(\s*\)', ' ', name)  # empty brackets left by another script
     name = re.sub(r'\s*[\(\[][^\)\]]*[\)\]]?\s*$', '', name).strip(' -.,:')  # "(MI)", "(.com)" or a cut-off "(MI" at the end
-    name = re.sub(r'\s+', ' ', name).strip()
+    name = re.sub(r'\s+', ' ', name).strip().lstrip('#@*!~.-_ ')
     real = [p for p in ps if p['p'] > 0 and p['i']]
     if len(real) < 3: return None, 'fewer than 3 real products with prices and pictures'
     if not own: return None, 'no domain of its own (myshopify.com only)'

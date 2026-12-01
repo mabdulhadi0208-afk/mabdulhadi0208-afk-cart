@@ -513,7 +513,7 @@
   // 1.4: the last feed is kept (localStorage, per category) and painted at once on the next launch, so Discover is never
   // an empty skeleton when anything was seen before; a fresh first page is fetched behind it and swapped in while the
   // person is still at the top. Off in the self test, and namespaced by the fake-store base, so tests never see it.
-  const feedKey = (cat, ns) => 'drop-feed2:' + (ns || '') + ':' + (cat || '');
+  const feedKey = (cat, ns) => 'drop-feed3:' + (ns || '') + ':' + (cat || ''); // 1.9.2.1: fresh, after the currency fix
   function fromCache() {
     const F = S.feed; if (S.info.selftest) return false;
     const c = store.get(feedKey(F.cat, S.info.ns), null);
@@ -1238,11 +1238,11 @@
   // WHATS_NEW holds ONLY this version's changes. Rewrite it with every release.
   // version is the major.minor the screen belongs to; release is the exact version. It shows once per release, so a
   // patch shows its own changes to people who already saw the minor's.
-  const WHATS_NEW = { version: '1.9', release: '1.9.2', lead: 'Search that finds it.', sub: 'Type a name and every product called that shows up.', fine: 'Version 1.9.2. Every feature you had is still here.', items: [
-    ['var(--accent)', I.search, 'It finds the thing', 'Search a name like Nike Mind 001 and the stores that sell it are asked first, so the real product shows up.'],
-    ['var(--accent)', I.stores, 'Up to 150 stores', 'Drop asks stores in waves and shows products the moment they arrive, with a live count of how many it is asking.'],
-    ['var(--accent)', I.spark, 'Exact matches first', 'Products with every word come first, model numbers have to match exactly, and close matches follow.'],
-    ['var(--accent)', I.bag, 'Shown once', 'The same piece sold by several stores shows once, with how many other stores have it.'],
+  const WHATS_NEW = { version: '1.10', release: '1.10.0', lead: 'Twice the stores.', sub: 'On the way to 150,000: the directory now has 32,850 real stores.', fine: 'Version 1.10.0. Every feature you had is still here.', items: [
+    ['var(--accent)', I.stores, '32,850 stores', '16,824 more real stores joined the directory, from 100 countries. Find them in Stores and in search.'],
+    ['var(--accent)', I.bag, '20,409 open right here', 'Every new store opens inside Drop, with real products and prices you can buy in one step.'],
+    ['var(--accent)', I.spark, 'Every one checked', 'Each new store was checked live: it is open, has real products with prices and pictures, and is not adult, gambling, drugs, weapons or tobacco.'],
+    ['var(--accent)', I.search, 'Still instant', 'Stores and search stay quick with the bigger directory: the new stores load after Drop opens.'],
   ] };
   function intro(kind = 'welcome') {
     const el = $('#intro');
@@ -1625,12 +1625,12 @@
     S.rates = G.rates ? await G.rates().catch(() => null) : null;
     badges(); render();
     // 1.10, the web: the big directory arrives in chunks after the first paint; the Stores screen and logos catch up
-    if (G.onStores) G.onStores(() => { S.mono = null; if (S.view === 'stores') { lastKey = ''; render(); } });
+    if (G.onStores) G.onStores(() => { S.mono = null; badges(); if (S.view === 'stores') { lastKey = ''; render(); } });
     // the app: the big directory comes as one string after the first paint, read here into the same list
     if (G.storesMore) setTimeout(() => G.storesMore().then(t => {
       let n = 0;
       for (const line of String(t || '').split('\n')) { const [name, domain, cat, cc] = line.split('|'); if (!name || !domain || !cat || line[0] === '#') continue; S.stores.push({ name, domain, cat, countries: cc ? cc.split(',') : ['WW'], search: '/search?q={q}', shopify: true, mono: true }); n++; }
-      if (n) { S.mono = null; if (S.view === 'stores') { lastKey = ''; render(); } }
+      if (n) { S.mono = null; badges(); if (S.view === 'stores') { lastKey = ''; render(); } }
     }).catch(() => {}), 300);
     G.updState().then(renderUpd).catch(() => {});
     G.ready();

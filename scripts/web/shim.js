@@ -14,7 +14,9 @@
   const setOrders = (l) => { ls.set('orders', l); emit('orders', l.map(O.view)); return l; };
   // the cache: IndexedDB (big product lists), memory first
   const mem = new Map(); let dbp = null;
-  const db = () => dbp || (dbp = new Promise((res) => { try { const r = indexedDB.open('drop-web', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => res(null); } catch { res(null); } }));
+  // 1.9.2.1: the store and product cache starts fresh (the old one held prices in the wrong currency)
+  try { indexedDB.deleteDatabase('drop-web'); } catch {}
+  const db = () => dbp || (dbp = new Promise((res) => { try { const r = indexedDB.open('drop-web-2', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => res(null); } catch { res(null); } }));
   const cache = {
     async get(k) { if (mem.has(k)) return mem.get(k); const d = await db(); if (!d) return null; return new Promise(res => { try { const q = d.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => { if (q.result) mem.set(k, q.result); res(q.result || null); }; q.onerror = () => res(null); } catch { res(null); } }); },
     async set(k, v) { const e = { t: Date.now(), v }; mem.set(k, e); const d = await db(); if (!d) return; try { d.transaction('kv', 'readwrite').objectStore('kv').put(e, k); } catch {} },
@@ -84,7 +86,7 @@
   // 1.10: the big directory (src/stores-more.txt) comes in chunks (more/<n>.txt, written by build.js) once the page has
   // painted, one at a time, into the same store list; the Stores screen is told when each one lands
   setTimeout(async () => {
-    await ST.load({ chunks: window.DROP_MORE || 0, onChunk: (n) => emit('stores', n), fetchText: async (i) => { const r = await fetch(`more/${i}.txt`, { credentials: 'omit' }); return r.ok ? r.text() : ''; } });
+    await ST.load({ chunks: window.DROP_MORE || 0, onChunk: (n) => emit('stores', n), fetchText: async (i) => { const r = await fetch(`more/${i}.txt?v=${window.DROP_VERSION || ""}`, { credentials: 'omit' }); return r.ok ? r.text() : ''; } });
     // the search indexes over the whole directory, built once while the page is idle, so the first search is quick
     const warm = () => { try { window.DropSearch.pickStores(ST.STORES, 'warm', { n: 1 }); } catch {} };
     if (window.requestIdleCallback) requestIdleCallback(warm, { timeout: 5000 }); else setTimeout(warm, 500);

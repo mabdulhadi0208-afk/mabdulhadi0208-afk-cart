@@ -10,8 +10,8 @@ Drop is a shopping app for Mac and Windows that works with any online store in t
   at the day's European Central Bank rate. Stores still charge in their own currency, and Drop says so before you buy.
 - **Discover.** A feed of real products from more than 2,700 stores, mixed across fashion, beauty, home, shoes, tech
   and more, with the stores you follow first. Scroll, tap, done.
-- **A directory of 16,026 real stores.** Every one checked live: it answers, is not parked, really sells things
-  online, and is not adult, gambling, drugs, weapons or tobacco. 3,585 of them open natively in Drop.
+- **A directory of 32,850 real stores.** Every one checked live: it answers, is not parked, really sells things
+  online, and is not adult, gambling, drugs, weapons or tobacco. 20,409 of them open natively in Drop.
 - **Stores open in Drop.** Every store gets Drop's own page. For stores that share their products (Shopify stores,
   through their public product data), the page shows their products right away: pictures, sizes and colours, stock,
   price and sale price, with a search inside the store. Stores that do not share their products open on their own
