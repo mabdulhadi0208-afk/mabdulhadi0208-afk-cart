@@ -182,7 +182,10 @@ T('store directory', () => {
   const sh = S.filter(s => s.shopify);
   ok(sh.length >= 300 && sh.every(s => s.shopify === true), `${sh.length} stores tagged as Shopify`);
   ok(S.filter(s => !s.shopify).every(s => !('shopify' in s)), 'stores without the flag have no shopify field');
-  ok(S.every(s => Object.keys(s).every(k => ['name', 'domain', 'cat', 'countries', 'search', 'shopify'].includes(k))), 'no stray fields');
+  ok(S.every(s => Object.keys(s).every(k => ['name', 'domain', 'cat', 'countries', 'search', 'shopify', 'mono'].includes(k))), 'no stray fields');
+  const pm = ST.parseMore('Some Shop|someshop.example|fashion|US,CA\n# a note\nBad|bad.example|nope|US\n\nNo Countries|nocountries.example|home|');
+  ok(pm.length === 2 && pm[0].shopify === true && pm[0].mono === true && pm[0].search === '/search?q={q}' && pm[0].countries.join() === 'US,CA' && pm[1].countries[0] === 'WW', 'stores-more.txt lines read as Shopify stores with a runtime monogram (bad categories skipped)');
+  ok(S.filter(s => s.mono).every(s => s.shopify && s.search === '/search?q={q}'), `${S.filter(s => s.mono).length} stores from stores-more.txt, all Shopify`);
   const dom = new Map(); let dup = [];
   for (const s of S) { if (dom.has(s.domain)) dup.push(s.domain); dom.set(s.domain, s); }
   eq(dup, [], 'no duplicate domains');
@@ -374,8 +377,10 @@ T('every product gets a picture', () => {
 T('every store has a logo inside Drop', () => {
   const dir = path.join(__dirname, '..', 'src', 'ui', 'logos');
   const have = new Set(fs.existsSync(dir) ? fs.readdirSync(dir).map(f => f.replace(/\.webp$/, '')) : []);
-  const hosts = [...new Set(ST.STORES.map(s => s.domain.split('/')[0].replace(/^www\./, '')))];
+  // 1.10: the big directory (stores-more.txt) has no files: its monograms are drawn at runtime (logoHTML), never fetched
+  const hosts = [...new Set(ST.STORES.filter(s => !s.mono).map(s => s.domain.split('/')[0].replace(/^www\./, '')))];
   const missing = hosts.filter(h => !have.has(h));
+  ok(ST.STORES.filter(s => s.mono).every(s => !have.has(s.domain.replace(/^www\./, ''))), 'stores with a runtime monogram ship no logo file');
   ok(missing.length === 0, `${hosts.length - missing.length} of ${hosts.length} stores have a logo${missing.length ? ' (missing: ' + missing.slice(0, 20).join(', ') + ')' : ''}`);
 });
 

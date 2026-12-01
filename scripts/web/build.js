@@ -49,6 +49,12 @@ lib += `  window.DROP_SKIP = ${JSON.stringify(JSON.parse(fs.readFileSync(path.jo
 // 1.9.2: which multi-brand stores sell which brands (src/stockists.json, scripts/stores/vendors.py), so search asks them first
 const stockFile = path.join(root, 'src', 'stockists.json');
 lib += `window.DROP_STOCKISTS = ${fs.existsSync(stockFile) ? fs.readFileSync(stockFile, 'utf8').trim() : '{}'};\n`;
+// 1.10: the big directory (src/stores-more.txt) in chunks of 10,000 stores, loaded by shim.js after the first paint
+const moreFile = path.join(root, 'src', 'stores-more.txt');
+const moreLines = fs.existsSync(moreFile) ? fs.readFileSync(moreFile, 'utf8').split('\n').filter(l => l.trim()) : [];
+fs.mkdirSync(path.join(out, 'more'), { recursive: true });
+let moreN = 0; for (let i = 0; i < moreLines.length; i += 10000) fs.writeFileSync(path.join(out, 'more', `${moreN++}.txt`), moreLines.slice(i, i + 10000).join('\n') + '\n');
+lib += `window.DROP_MORE = ${moreN};\n`;
 fs.writeFileSync(path.join(out, 'lib.js'), lib);
 
 // the page: the app's index.html with the web's head, its own scripts and a CSP that lets it reach the stores

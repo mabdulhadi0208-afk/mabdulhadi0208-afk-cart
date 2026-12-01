@@ -39,8 +39,8 @@
       throw e;
     } finally { clearTimeout(tm); }
   }
-  const shop = SH.createClient({ fetchJSON, cache, storeOf: (d) => ST.STORES.find(s => s.domain === d), suggest: false });
-  const shopifyStore = (d) => ST.STORES.find(s => s.domain === d && s.shopify);
+  const shop = SH.createClient({ fetchJSON, cache, storeOf: (d) => ST.byDomain(d), suggest: false });
+  const shopifyStore = (d) => { const s = ST.byDomain(d); return s && s.shopify ? s : undefined; };
   let webSearch = null;
   const open = (u) => { if (/^https?:\/\//i.test(String(u))) window.open(String(u), '_blank', 'noopener'); };
   const today = () => new Date().toISOString().slice(0, 10);
@@ -76,11 +76,21 @@
   const TA = window.DropTaste;
   const taste = TA.createTaste({ load: () => ls.get('taste', []), save: (ev) => ls.set('taste', ev) });
   const sets = () => ({ ...DEFAULTS, ...ls.get('settings', {}) });
-  const catOfDomain = (d) => (ST.STORES.find(s => s.domain === d) || {}).cat || '';
+  const catOfDomain = (d) => (ST.byDomain(d) || {}).cat || '';
   const catOfItem = (p) => p.cat || catOfDomain(p.domain);
   const noApp = () => { throw new Error('That needs the Drop app'); };
   const nothing = async () => null;
 
+  // 1.10: the big directory (src/stores-more.txt) comes in chunks (more/<n>.txt, written by build.js) once the page has
+  // painted, one at a time, into the same store list; the Stores screen is told when each one lands
+  setTimeout(async () => {
+    for (let i = 0; i < (window.DROP_MORE || 0); i++) {
+      try { const r = await fetch(`more/${i}.txt`, { credentials: 'omit' }); if (r.ok && ST.addMore(await r.text())) emit('stores', ST.STORES.length); } catch {}
+    }
+    // the search indexes over the whole directory, built once while the page is idle, so the first search is quick
+    const warm = () => { try { window.DropSearch.pickStores(ST.STORES, 'warm', { n: 1 }); } catch {} };
+    if (window.requestIdleCallback) requestIdleCallback(warm, { timeout: 5000 }); else setTimeout(warm, 500);
+  }, 1200);
   window.drop = {
     info: async () => ({ platform: /Mac|iPhone|iPad/.test(navigator.platform) ? 'darwin' : 'win32', arch: '', version: (window.DROP_VERSION || ''), dark: matchMedia('(prefers-color-scheme: dark)').matches, web: true, locale: navigator.language }),
     rates: async () => rates.get(),
@@ -140,10 +150,10 @@
         ask: (d) => SR.askEach((dd, qq) => shop.storeSearch(dd, qq, 10, { brands, match: (items, x) => SR.rank(items, x) }), d, SR.queriesFor(plan, d)),
         onStore: (items, info) => { if (items.length) ls.set('stockists', SR.learn(ls.get('stockists', {}), items)); emit('search:batch', { id: String(id || ''), items, ...info }); } });
       run.done.then(() => { if (webSearch === run) webSearch = null; }).catch(() => {}); return { total: plan.domains.length, rest: plan.rest, brands }; },
-    shopSave: async (p, variant, collection) => { if (!p || !p.handle || !ST.STORES.some(s => s.shopify && SH.baseOf(s.domain) === p.base)) throw new Error('Not a store product'); return saveProduct(SH.toSaved(p, variant), collection || ''); },
-    shopBuy: async (base, variant, qty) => { if (!ST.STORES.some(s => s.shopify && SH.baseOf(s.domain) === base)) throw new Error('Not a store'); open(SH.cartURL(base, variant, qty)); return 0; },
+    shopSave: async (p, variant, collection) => { if (!p || !p.handle || !ST.byBase(p.base)) throw new Error('Not a store product'); return saveProduct(SH.toSaved(p, variant), collection || ''); },
+    shopBuy: async (base, variant, qty) => { if (!ST.byBase(base)) throw new Error('Not a store'); open(SH.cartURL(base, variant, qty)); return 0; },
     updState: async () => ({ status: 'idle' }), updCheck: nothing, updInstall: nothing, updCancel: nothing, appearance: nothing,
-    onTabs: on('tabs'), onSaved: on('saved'), onOrders: on('orders'), onRecent: on('recent'), onToast: on('toast'), onGoto: on('goto'), onKey: on('key'), onBusy: on('busy'), onUpdater: on('updater'), onRates: on('rates'), onSearch: on('search:batch'),
+    onTabs: on('tabs'), onSaved: on('saved'), onOrders: on('orders'), onRecent: on('recent'), onToast: on('toast'), onGoto: on('goto'), onKey: on('key'), onBusy: on('busy'), onUpdater: on('updater'), onRates: on('rates'), onSearch: on('search:batch'), onStores: on('stores'),
   };
   // the download popup on the first visit (remembered once closed) and the Download button in the masthead, always there
   const MAC = 'https://github.com/mabdulhadi0208-afk/mabdulhadi0208-afk-cart/releases/latest/download/Drop-mac-arm64.dmg';

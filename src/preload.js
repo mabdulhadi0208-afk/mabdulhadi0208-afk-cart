@@ -6,7 +6,7 @@ const call = (ch) => (...a) => ipcRenderer.invoke(ch, ...a);
 const on = (ch) => (fn) => { const h = (_e, d) => fn(d); ipcRenderer.on(ch, h); return () => ipcRenderer.removeListener(ch, h); };
 
 contextBridge.exposeInMainWorld('drop', {
-  info: call('info'), ready: call('ready'), stores: call('stores'), fav: call('fav'), pimg: call('pimg'), favorites: call('favorites'), favorite: call('favorite'),
+  info: call('info'), ready: call('ready'), stores: call('stores'), storesMore: call('stores:more'), fav: call('fav'), pimg: call('pimg'), favorites: call('favorites'), favorite: call('favorite'),
   settings: call('settings'), setting: call('setting'),
   openTab: call('tab:open'), closeTab: call('tab:close'), activate: call('tab:activate'), tabs: call('tabs'), nav: call('tab:nav'), go: call('tab:go'),
   browserRect: call('browser:rect'), split: call('browser:split'), focusPage: call('browser:focus'),

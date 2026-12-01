@@ -302,7 +302,7 @@ async function readHidden(url, waitMs = 3200) {
 }
 async function fetchProduct(url, item) {
   if (item && item.shopify && item.shopify.handle) { // a Shopify item: its own JSON, no page to read
-    const d = ST.STORES.find(x => SH.baseOf(x.domain) === item.shopify.base);
+    const d = ST.byBase(item.shopify.base);
     const p = await shop.product(d ? d.domain : hostOf(item.shopify.base), item.shopify.handle).catch(() => null);
     if (p) return SH.reading(p, item.shopify.variant);
   }
@@ -369,6 +369,7 @@ async function imageFrom(url) {
     return img.resize({ width: 128, height: 128, quality: 'best' }).toPNG();
   } catch { return null; } finally { clearTimeout(tm); }
 }
+const MONO = new Set(ST.STORES.filter(s => s.mono).map(s => ST.hostOf(s.domain).replace(/^www\./, '')));
 const BUNDLED = new Set((() => { try { return fs.readdirSync(path.join(__dirname, 'ui', 'logos')).filter(f => f.endsWith('.webp')).map(f => f.slice(0, -5)); } catch { return []; } })());
 // the icons a store's home page links to (<link rel="icon" ...>), biggest first
 async function pageIcons(base) {
@@ -394,6 +395,8 @@ function favicon(host) {
   for (let h = host; h.split('.').length >= 2; h = h.split('.').slice(1).join('.')) {
     if (BUNDLED.has(h)) { const r = Promise.resolve('logos/' + h + '.webp'); favMem.set(host, r); return r; }
   }
+  // 1.10: the stores from stores-more.txt show a monogram drawn in the window; Drop never fetches a logo for them
+  if (MONO.has(host)) { const r = Promise.resolve(null); favMem.set(host, r); return r; }
   const p = (async () => {
     const f = favFile(host);
     try { const st = fs.statSync(f); if (Date.now() - st.mtimeMs < 21 * 864e5) return st.size > 0 ? 'data:image/png;base64,' + fs.readFileSync(f).toString('base64') : null; } catch {}
@@ -481,8 +484,8 @@ async function shopFetchJSON(url, ms = 9000) {
 }
 // tests and screenshots point every store at a local fake Shopify server
 const shopRewrite = (url) => { const b = process.env.DROP_SHOPIFY_BASE; if (!b) return url; const u = new URL(url); return b + '/' + u.hostname + u.pathname + u.search; };
-const shop = SH.createClient({ fetchJSON: shopFetchJSON, cache: shopCache, storeOf: (d) => ST.STORES.find(s => s.domain === d) });
-const shopifyStore = (d) => ST.STORES.find(s => s.domain === d && s.shopify);
+const shop = SH.createClient({ fetchJSON: shopFetchJSON, cache: shopCache, storeOf: (d) => ST.byDomain(d) });
+const shopifyStore = (d) => { const s = ST.byDomain(d); return s && s.shopify ? s : undefined; };
 const today = () => new Date().toISOString().slice(0, 10);
 
 // ---------------------------------------------------------------- exchange rates (1.5): once a day, kept on disk, display only
@@ -503,7 +506,12 @@ const h = (ch, fn) => ipcMain.handle(ch, (e, ...a) => { if (!win || e.sender !==
 h('info', () => ({ platform: process.platform, arch: process.arch, version: app.getVersion(), dark: nativeTheme.shouldUseDarkColors, selftest: !!SELFTEST, ns: process.env.DROP_SHOPIFY_BASE || '', locale: sysLocale() }));
 h('rates', () => rates.get());
 h('ready', () => { rendererReady = true; U.log('renderer ready'); });
-h('stores', () => ({ logos: [...BUNDLED], stores: ST.STORES, categories: ST.CATEGORIES, countries: ST.COUNTRIES, engines: Object.fromEntries(Object.entries(ST.ENGINES).map(([k, v]) => [k, v.name])) }));
+// 1.10: the window gets the hand-made and checked directory first (16,000 stores, as objects) and the big directory
+// (stores-more.txt) as one string once it has painted ('stores:more'), which it reads itself: one long string crosses
+// to the window far faster than 100,000 objects
+let baseStores = null;
+h('stores:more', () => { try { return fs.readFileSync(path.join(__dirname, 'stores-more.txt'), 'utf8'); } catch { return ''; } });
+h('stores', () => ({ logos: [...BUNDLED], stores: baseStores || (baseStores = ST.STORES.filter(s => !s.mono)), categories: ST.CATEGORIES, countries: ST.COUNTRIES, engines: Object.fromEntries(Object.entries(ST.ENGINES).map(([k, v]) => [k, v.name])) }));
 h('fav', (host) => favicon(host));
 h('pimg', (url) => pimg(url));
 h('favorites', () => favDoc.get());
@@ -605,7 +613,7 @@ h('order:open', (id) => { const o = ordersDoc.get().find(x => x.id === id); cons
 h('clipboard', () => { const s = String(clipboard.readText() || '').trim().slice(0, 2000); const f = C.parse(s); return f ? { ...f, carrierName: C.carrierName(f.carrier), text: s } : null; });
 // search
 h('search:urls', (q, domains) => {
-  const stores = (Array.isArray(domains) ? domains : []).map(d => ST.STORES.find(s => s.domain === d)).filter(Boolean);
+  const stores = (Array.isArray(domains) ? domains : []).map(d => ST.byDomain(d)).filter(Boolean);
   return { web: ST.productSearchURL(q, S().engine), engine: ST.ENGINES[S().engine].name, stores: stores.map(s => ({ domain: s.domain, name: s.name, url: ST.searchURL(s, q, S().engine), own: !!s.search })) };
 });
 // native Shopify stores
@@ -623,7 +631,7 @@ function feedPage(o = {}) {
 // ---------------------------------------------------------------- taste (1.6.1): what the person looks at, on this computer only
 const tasteFile = () => path.join(app.getPath('userData'), 'taste.json');
 const taste = TA.createTaste({ load: () => JSON.parse(fs.readFileSync(tasteFile(), 'utf8')), save: (ev) => fs.promises.writeFile(tasteFile(), JSON.stringify(ev)).catch(() => {}) });
-const catOfDomain = (d) => (ST.STORES.find(s => s.domain === d) || {}).cat || '';
+const catOfDomain = (d) => (ST.byDomain(d) || {}).cat || '';
 const catOfItem = (p) => p.cat || catOfDomain(p.domain);
 h('taste:note', (p, how) => { if (!S().personalise || !p || typeof p !== 'object') return 0; const q = { key: String(p.key || ''), title: String(p.title || ''), type: String(p.type || ''), tags: Array.isArray(p.tags) ? p.tags.slice(0, 12).map(String) : [], domain: String(p.domain || ''), cat: String(p.cat || '') }; return taste.note(q, ['view', 'save', 'buy'].includes(how) ? how : 'view', catOfDomain(q.domain)); });
 h('taste:clear', () => taste.clear());
@@ -758,11 +766,11 @@ h('switch:apply', (pick = {}) => {
   return added;
 });
 h('shop:save', (p, variant, collection) => {
-  if (!p || !p.handle || !/^https:\/\//.test(p.base || '') || !ST.STORES.some(s => s.shopify && SH.baseOf(s.domain) === p.base)) throw new Error('Not a store product');
+  if (!p || !p.handle || !/^https:\/\//.test(p.base || '') || !ST.byBase(p.base)) throw new Error('Not a store product');
   return saveProduct(SH.toSaved(p, variant), collection || '');
 });
 h('shop:buy', (base, variant, qty) => {
-  if (!ST.STORES.some(s => s.shopify && SH.baseOf(s.domain) === base)) throw new Error('Not a store');
+  if (!ST.byBase(base)) throw new Error('Not a store');
   return openTab(SH.cartURL(base, variant, qty), { active: true });
 });
 // ---------------------------------------------------------------- account and sync: Sign in with Google (src/google.js, src/sync.js)
@@ -810,6 +818,8 @@ function start() {
   nativeTheme.on('updated', paintWindow);
   shopSession();
   warmFeed();
+  // 1.10: the search indexes over the whole directory (well over 100,000 stores), built once a few seconds after start
+  setTimeout(() => { try { SR.pickStores(ST.STORES, 'warm', { n: 1 }); } catch {} }, 4000);
   refreshRates(); setInterval(refreshRates, 6 * 3600e3);
   if (!HOOKED) createWindow();
   updater.start(send, { autoCheck: !SELFTEST && !HOOKED });

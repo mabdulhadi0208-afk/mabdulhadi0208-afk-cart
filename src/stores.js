@@ -16080,6 +16080,29 @@ function build() {
 }
 const STORES = build();
 const CAT_IDS = new Set(CATEGORIES.map(c => c[0]));
+// 1.10 (on the way to 150k): the Shopify stores found straight from Common Crawl's index by scripts/stores/myshopify.py,
+// each checked live, live in src/stores-more.txt, one per line: Name|domain|cat|countries. All of them are Shopify
+// (native store pages, their own search at /search) and get a monogram drawn at runtime (`mono`), so no logo file is
+// bundled or fetched for them. The app reads the file here; the web loads it in chunks after the first paint
+// (scripts/web/build.js writes more/<n>.txt, shim.js calls addMore) so the page stays light.
+function parseMore(text) {
+  const out = [];
+  for (const line of String(text || '').split('\n')) {
+    const s = line.trim(); if (!s || s[0] === '#') continue;
+    const [name, domain, cat, countries] = s.split('|');
+    if (!name || !domain || !CAT_IDS.has(cat)) continue;
+    out.push({ name, domain, cat, countries: countries ? countries.split(',') : ['WW'], search: '/search?q={q}', shopify: true, mono: true });
+  }
+  return out;
+}
+let MORE = 0;
+// a store by its directory domain, or by its Shopify base address, in one lookup (1.10: the list is long now)
+let IDX = null;
+function index() { if (IDX && IDX.n === STORES.length) return IDX; IDX = { n: STORES.length, d: new Map(), b: new Map() }; for (const st of STORES) { if (!IDX.d.has(st.domain)) IDX.d.set(st.domain, st); if (st.shopify) { const h = hostOf(st.domain), p = h.split('.'), bare = p.length === 2 || (p.length === 3 && /^(co|com|org|net|ne|or)$/.test(p[1]) && p[2].length === 2); const base = 'https://' + (bare ? 'www.' : '') + h; if (!IDX.b.has(base)) IDX.b.set(base, st); } } return IDX; }
+const byDomain = (d) => index().d.get(d) || null;
+const byBase = (b) => index().b.get(String(b || '').replace(/\/$/, '')) || null;
+function addMore(text) { const l = parseMore(text); for (const st of l) STORES.push(st); MORE += l.length; return l.length; }
+try { addMore(require('fs').readFileSync(require('path').join(__dirname, 'stores-more.txt'), 'utf8')); } catch {}
 
 // the host part of a directory domain ("etsy.com/c/craft" -> "etsy.com")
 const hostOf = (d) => String(d || '').split('/')[0].toLowerCase();
@@ -16140,4 +16163,4 @@ function find(q, { cat = '', country = '' } = {}) {
   return list.map(s => [score(s), s]).filter(x => x[0] < 9).sort((a, b) => a[0] - b[0] || a[1].name.localeCompare(b[1].name)).map(x => x[1]);
 }
 
-module.exports = { STORES, CATEGORIES, COUNTRIES, CAT_IDS, ENGINES, hostOf, homeURL, searchURL, webSearchURL, productSearchURL, anyStoreURL, findByHost, find };
+module.exports = { STORES, parseMore, addMore, byDomain, byBase, more: () => MORE, CATEGORIES, COUNTRIES, CAT_IDS, ENGINES, hostOf, homeURL, searchURL, webSearchURL, productSearchURL, anyStoreURL, findByHost, find };
