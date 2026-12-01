@@ -1322,10 +1322,10 @@
   // WHATS_NEW holds ONLY this version's changes. Rewrite it with every release.
   // version is the major.minor the screen belongs to; release is the exact version. It shows once per release, so a
   // patch shows its own changes to people who already saw the minor's.
-  const WHATS_NEW = { version: '1.10', release: '1.10.6', lead: 'In a blink.', sub: 'Drop opens faster, on the web and on your computer.', fine: 'Version 1.10.6. Every feature you had is still here.', items: [
-    ['var(--accent)', I.spark, 'Discover at once', 'A first visit shows real products straight away, from a fresh pick made every morning, while the live feed loads behind it.'],
-    ['var(--accent)', I.globe, 'The web opens in a blink', 'Drop on the web keeps itself on your device, so coming back paints at once, even offline. Its first load is about three times faster.'],
-    ['var(--accent)', I.stores, 'A quicker start', 'The app hands its 16,000 stores to the window in one go instead of one by one, so Discover appears sooner.'],
+  const WHATS_NEW = { version: '1.10', release: '1.10.7', lead: 'Signed and sealed.', sub: 'Drop now carries Apple\'s seal, so your Mac opens it like any app from a known developer.', fine: 'Version 1.10.7. Every feature you had is still here.', items: [
+    ['var(--accent)', I.shield, 'Signed and notarized', 'Drop is signed with a verified Apple Developer ID and checked by Apple before it reaches you, so macOS opens it without a warning.'],
+    ['var(--accent)', I.download, 'Opens with a double-click', 'A fresh download from the website goes straight to Applications and opens. No more right-click and Open the first time.'],
+    ['var(--accent)', I.check, 'One last keychain question', 'If macOS asks once whether Drop may use its own keychain item, choose Always Allow. Updates are signed the same way from now on, so it will not ask again.'],
   ] };
   function intro(kind = 'welcome') {
     const el = $('#intro');

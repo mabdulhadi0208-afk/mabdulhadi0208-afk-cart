@@ -726,6 +726,22 @@ async function searchFanOut() {
   ok(seen3.length === 0, 'fan out: a new search cancels the old one, nothing more is reported');
 }
 
+// 1.10.7: the Developer ID build (CI with the CSC_LINK secret): package.json stays unsigned for local builds and the
+// ad-hoc fallback, build/mac-signed.js turns on the hardened runtime, the entitlements and notarization
+T('Developer ID build 1.10.7', () => {
+  const pkg = require('../package.json').build, signed = require('../build/mac-signed.js');
+  ok(pkg.mac.identity === null, 'package.json keeps identity null (local builds and the ad-hoc path stay unsigned)');
+  ok(!('identity' in signed.mac) && signed.mac.hardenedRuntime === true && signed.mac.notarize === true, 'the signed config finds the Developer ID identity, hardens the runtime and notarizes');
+  ok(signed.mac.target.join() === pkg.mac.target.join() && signed.appId === pkg.appId && signed.files.join() === pkg.files.join(), 'the signed config is package.json\'s build otherwise');
+  const ent = fs.readFileSync(path.join(__dirname, '..', signed.mac.entitlements), 'utf8');
+  ok(signed.mac.entitlementsInherit === signed.mac.entitlements, 'Electron helpers get the same entitlements');
+  ok(/com\.apple\.security\.cs\.allow-jit<\/key>\s*<true\/>/.test(ent) && !/disable-library-validation|get-task-allow|allow-dyld/.test(ent), 'entitlements: only what Electron needs (no library validation off, no debugging, no DYLD)');
+  for (const f of ['keychain.sh', 'macsig.sh', 'notarize-dmg.sh']) ok(fs.existsSync(path.join(__dirname, '..', '.github', 'ci', f)), `CI helper ${f} is there`);
+  const wf = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'build.yml'), 'utf8');
+  ok(/secrets\.CSC_LINK/.test(wf) && /--config build\/mac-signed\.js/.test(wf) && /codesign --force --deep --sign - /.test(wf), 'the workflow signs with Developer ID when CSC_LINK is set and keeps the ad-hoc path without it');
+  ok(wf.indexOf('notarize-dmg.sh') > wf.indexOf('Publish the zip') && wf.indexOf('notarize-dmg.sh') < wf.indexOf('Add the DMG to the release'), 'zip first, then the DMG is notarized before it is added');
+});
+
 asyncTests().then(() => currencyTests()).then(() => bestAndPages()).then(() => searchFanOut()).catch(e => { fail++; console.log('FAIL [shopify client] threw ' + e.stack); }).then(() => ratesTests()).catch(e => { fail++; console.log('FAIL [rates] threw ' + e.stack); }).then(() => {
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);

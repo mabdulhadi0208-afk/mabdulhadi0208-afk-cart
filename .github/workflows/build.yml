@@ -20,7 +20,7 @@ jobs:
     # the owner's own Mac (labels self-hosted, macOS, ARM64, lumen-builder); otherwise on GitHub's macos-latest.
     # (Intel runners queue less, but the release gate runs the arm64 app, so it needs Apple Silicon.)
     runs-on: ${{ vars.USE_SELF_HOSTED == 'true' && fromJSON('["self-hosted","macOS","ARM64","lumen-builder"]') || 'macos-latest' }}
-    timeout-minutes: 60
+    timeout-minutes: 100   # Apple's notary answers in minutes, sometimes much longer: two submissions (the app, then the DMG)
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -41,13 +41,32 @@ jobs:
           DROP_GOOGLE_CLIENT_ID: ${{ secrets.DROP_GOOGLE_CLIENT_ID }}
           DROP_GOOGLE_CLIENT_SECRET: ${{ secrets.DROP_GOOGLE_CLIENT_SECRET }}
         run: node scripts/google-config.js
-      - name: Package + sign (ad-hoc) + zip
-        env: { CSC_IDENTITY_AUTO_DISCOVERY: "false" }
+      - name: Signing keychain (Developer ID when the CSC_LINK secret is set; otherwise the ad-hoc build of 1.10.6 and before)
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+        run: bash .github/ci/keychain.sh setup
+      - name: Package + sign + notarize + zip
+        # Developer ID: electron-builder signs inside-out with the hardened runtime, a secure timestamp and
+        # build/entitlements.mac.plist, then @electron/notarize sends the app to Apple (notarytool submit --wait) and
+        # staples the ticket, all before the zip is made. A failed or skipped notarization fails the job (macsig.sh).
+        timeout-minutes: 40
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           set -e
-          npx electron-builder --mac dir --arm64 --publish never
-          APP=$(ls -d dist/mac*/Drop.app | head -1)
-          codesign --force --deep --sign - "$APP"
+          if [ "$MAC_SIGNED" = 1 ]; then
+            [ -n "$APPLE_ID" ] && [ -n "$APPLE_APP_SPECIFIC_PASSWORD" ] && [ -n "$APPLE_TEAM_ID" ] || { echo "::error::a Developer ID build needs APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD and APPLE_TEAM_ID to notarize"; exit 1; }
+            npx electron-builder --config build/mac-signed.js --mac dir --arm64 --publish never
+            APP=$(ls -d dist/mac*/Drop.app | head -1)
+            bash .github/ci/macsig.sh "$APP"
+          else
+            CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --mac dir --arm64 --publish never
+            APP=$(ls -d dist/mac*/Drop.app | head -1)
+            codesign --force --deep --sign - "$APP"
+          fi
           ( cd "$(dirname "$APP")" && ditto -c -k --sequesterRsrc --keepParent Drop.app ../Drop-mac-arm64.zip )
           ls -la dist/*.zip
       - name: Release gate (the app works end to end, and survives its own update)
@@ -55,6 +74,10 @@ jobs:
           set -e
           APP=$(ls -d dist/mac*/Drop.app | head -1)
           codesign --verify --deep --strict "$APP" && echo "✓ signature valid"
+          if [ "$MAC_SIGNED" = 1 ]; then
+            # the zip the updater downloads must hold the same notarized, stapled app
+            Z=$(mktemp -d); ditto -x -k dist/Drop-mac-arm64.zip "$Z"; bash .github/ci/macsig.sh "$Z/Drop.app"; rm -rf "$Z"
+          fi
           L=~/Library/Logs/Drop
           rm -rf /Applications/Drop.app "$L"; ditto "$APP" /Applications/Drop.app
           # 1. full self test: UI boots, directory loads, a local store page is saved, its price drop is seen, an order page is tracked
@@ -96,7 +119,11 @@ jobs:
             echo
             git log -1 --format=%B | grep -E '^[[:space:]]*[-*] ' || true
             echo
-            echo "Mac: download **Drop-mac-arm64.dmg**, drag Drop to Applications, then right-click it → Open the first time."
+            if [ "$MAC_SIGNED" = 1 ]; then
+              echo "Mac: download **Drop-mac-arm64.dmg** and drag Drop to Applications. Drop is signed and notarized by Apple, so it opens with a double-click."
+            else
+              echo "Mac: download **Drop-mac-arm64.dmg**, drag Drop to Applications, then right-click it → Open the first time."
+            fi
             echo "Windows: run **Drop-win-x64.exe** (if SmartScreen shows up: More info → Run anyway)."
           } > release-notes.md
           cat release-notes.md
@@ -126,6 +153,15 @@ jobs:
           codesign --verify --deep --strict "$MNT/Drop.app" && echo "✓ dmg app signature valid" || { hdiutil detach -quiet "$MNT"; exit 1; }
           hdiutil detach -quiet "$MNT"
           s=$(stat -f%z dist/Drop-mac-arm64.dmg); [ "$s" -gt 50000000 ] && echo "✓ dmg $s bytes" || { echo "✗ dmg too small ($s)"; exit 1; }
+      - name: Sign, notarize and staple the DMG (Developer ID builds; Apple's notary can take minutes)
+        # its own time limit, outside limit.sh's 300 s (that one is only for hdiutil); a rejected DMG fails the job
+        if: env.MAC_SIGNED == '1'
+        timeout-minutes: 30
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: bash .github/ci/notarize-dmg.sh dist/Drop-mac-arm64.dmg
       - name: Add the DMG to the release
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
@@ -134,6 +170,9 @@ jobs:
           name: Drop ${{ steps.v.outputs.version }}
           files: dist/Drop-mac-arm64.dmg
           body_path: release-notes.md
+      - name: Remove the signing keychain
+        if: always()
+        run: bash .github/ci/keychain.sh cleanup
 
   win:
     runs-on: windows-latest

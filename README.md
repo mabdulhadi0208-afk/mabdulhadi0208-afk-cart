@@ -37,8 +37,8 @@ Drop is a shopping app for Mac and Windows that works with any online store in t
 
 ## Install
 
-- Mac: download **Drop-mac-arm64.dmg** from the latest release, drag Drop to Applications, then right-click it and
-  choose Open the first time.
+- Mac: download **Drop-mac-arm64.dmg** from the latest release and drag Drop to Applications. Since 1.10.7 Drop is
+  signed with an Apple Developer ID and notarized by Apple, so it opens with a double-click.
 - Windows: run **Drop-win-x64.exe** (if SmartScreen shows up: More info, then Run anyway).
 
 Drop updates itself in the background and asks you to restart when an update is ready.
