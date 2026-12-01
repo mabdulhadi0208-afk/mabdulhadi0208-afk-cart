@@ -1,17 +1,24 @@
 name: Build & Release
-# mac and win build and run their own release gates at the same time; the release job publishes once mac has passed
-# (and adds the .exe when win has passed too). Block-style YAML for every new mapping.
+# The mac job builds, gates and publishes the zip first (what the in-app updater downloads), then makes the DMG and adds it.
+# win builds and runs its own gate at the same time, and adds the .exe to the release once the mac job has published it:
+# a Windows failure fails the run but never holds back or undoes the Mac release.
 on:
   push:
     branches: [main]
-    paths-ignore: ['README.md']
+    paths-ignore: ['README.md', 'CLAUDE.md', 'docs/**']
   workflow_dispatch:
 permissions:
   contents: write
+# One run per branch at a time, so an older run can never publish over a newer one. Runs on main are never cancelled
+# halfway (they publish); a newer push only replaces a run that is still waiting.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
   mac:
     # GitHub's Apple Silicon runners are often short: with the repository variable USE_SELF_HOSTED=true the job runs on
     # the owner's own Mac (labels self-hosted, macOS, ARM64, lumen-builder); otherwise on GitHub's macos-latest.
+    # (Intel runners queue less, but the release gate runs the arm64 app, so it needs Apple Silicon.)
     runs-on: ${{ vars.USE_SELF_HOSTED == 'true' && fromJSON('["self-hosted","macOS","ARM64","lumen-builder"]') || 'macos-latest' }}
     timeout-minutes: 60
     steps:
@@ -26,7 +33,7 @@ jobs:
             ~/Library/Caches/electron
             ~/Library/Caches/electron-builder
           key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
-      - run: npm ci --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund --prefer-offline
       - name: Unit tests
         run: node scripts/unit-test.js
       - name: Sign in with Google (the OAuth client from the repo's secrets; sign-in stays hidden without them)
@@ -34,7 +41,7 @@ jobs:
           DROP_GOOGLE_CLIENT_ID: ${{ secrets.DROP_GOOGLE_CLIENT_ID }}
           DROP_GOOGLE_CLIENT_SECRET: ${{ secrets.DROP_GOOGLE_CLIENT_SECRET }}
         run: node scripts/google-config.js
-      - name: Package + sign (ad-hoc) + DMG
+      - name: Package + sign (ad-hoc) + zip
         env: { CSC_IDENTITY_AUTO_DISCOVERY: "false" }
         run: |
           set -e
@@ -42,17 +49,12 @@ jobs:
           APP=$(ls -d dist/mac*/Drop.app | head -1)
           codesign --force --deep --sign - "$APP"
           ( cd "$(dirname "$APP")" && ditto -c -k --sequesterRsrc --keepParent Drop.app ../Drop-mac-arm64.zip )
-          STAGE=$(mktemp -d); cp -R "$APP" "$STAGE/"; ln -s /Applications "$STAGE/Applications"
-          hdiutil create -volname Drop -srcfolder "$STAGE" -ov -format UDZO -quiet dist/Drop-mac-arm64.dmg
-          ls -la dist/*.dmg dist/*.zip
+          ls -la dist/*.zip
       - name: Release gate (the app works end to end, and survives its own update)
         run: |
           set -e
           APP=$(ls -d dist/mac*/Drop.app | head -1)
           codesign --verify --deep --strict "$APP" && echo "✓ signature valid"
-          MNT=$(mktemp -d); hdiutil attach -nobrowse -quiet -mountpoint "$MNT" dist/Drop-mac-arm64.dmg
-          test -d "$MNT/Drop.app" && test -L "$MNT/Applications" && echo "✓ dmg has the app + Applications shortcut"
-          hdiutil detach -quiet "$MNT"
           L=~/Library/Logs/Drop
           rm -rf /Applications/Drop.app "$L"; ditto "$APP" /Applications/Drop.app
           # 1. full self test: UI boots, directory loads, a local store page is saved, its price drop is seen, an order page is tracked
@@ -75,7 +77,7 @@ jobs:
           for i in $(seq 1 90); do grep -q "launched OK" $L/update.log 2>/dev/null && break; sleep 1; done
           grep -q "launched OK" $L/update.log && echo "✓ update swapped and relaunched" || { echo "✗ swap did not relaunch"; cat $L/update.log $L/drop.log; exit 1; }
           sleep 15
-          P2=$(pgrep -f "/Applications/Drop.app/Contents/MacOS/Drop" | head -1)
+          P2=$(pgrep -u "$(id -u)" -f "/Applications/Drop.app/Contents/MacOS/Drop" | head -1)
           [ -n "$P2" ] && [ "$P2" != "$P1" ] && echo "✓ new process after update (pid $P2) still running after 15s" || { echo "✗ app not running after update"; cat $L/update.log $L/drop.log; exit 1; }
           [ "$(grep -c "boot $V" $L/drop.log)" -ge 2 ] && echo "✓ booted twice, version $V" || { echo "✗ expected two boots"; cat $L/drop.log; exit 1; }
           [ "$(grep -c "swapping" $L/update.log)" = "1" ] && echo "✓ swapped exactly once (no update loop)" || { echo "✗ update ran more than once"; cat $L/update.log; exit 1; }
@@ -84,15 +86,54 @@ jobs:
           grep -E "UNCAUGHT|UNHANDLED|renderer ERROR" $L/drop.log && { echo "✗ errors after update"; exit 1; } || echo "✓ no errors after update"
           cat $L/update.log
           kill $P2 || true
-          for f in dist/Drop-mac-arm64.dmg dist/Drop-mac-arm64.zip; do s=$(stat -f%z "$f"); [ "$s" -gt 50000000 ] && echo "✓ $f $s bytes" || { echo "✗ $f too small"; exit 1; }; done
-      - uses: actions/upload-artifact@v4
+          for f in dist/Drop-mac-arm64.zip; do s=$(stat -f%z "$f"); [ "$s" -gt 50000000 ] && echo "✓ $f $s bytes" || { echo "✗ $f too small"; exit 1; }; done
+      - id: v
+        run: echo "version=$(node -p "require('./package.json').version")" >> $GITHUB_OUTPUT
+      - name: Release notes (the bullet list in the release commit's message)
+        run: |
+          {
+            echo "Drop ${{ steps.v.outputs.version }}: every store, every parcel."
+            echo
+            git log -1 --format=%B | grep -E '^[[:space:]]*[-*] ' || true
+            echo
+            echo "Mac: download **Drop-mac-arm64.dmg**, drag Drop to Applications, then right-click it → Open the first time."
+            echo "Windows: run **Drop-win-x64.exe** (if SmartScreen shows up: More info → Run anyway)."
+          } > release-notes.md
+          cat release-notes.md
+      - name: Publish the zip (the updater's file) as soon as it passed the gate
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
         with:
-          name: mac
-          path: |
-            dist/Drop-mac-arm64.dmg
-            dist/Drop-mac-arm64.zip
-          if-no-files-found: error
-          retention-days: 7
+          tag_name: v${{ steps.v.outputs.version }}
+          name: Drop ${{ steps.v.outputs.version }}
+          files: dist/Drop-mac-arm64.zip
+          body_path: release-notes.md
+      - name: DMG (hard time limit and one retry, hdiutil can hang)
+        run: |
+          APP=$(ls -d dist/mac*/Drop.app | head -1)
+          STAGE=$(mktemp -d); cp -R "$APP" "$STAGE/"; ln -s /Applications "$STAGE/Applications"
+          ok=0
+          for attempt in 1 2; do
+            rm -f dist/Drop-mac-arm64.dmg
+            if bash .github/ci/limit.sh 300 hdiutil create -volname Drop -srcfolder "$STAGE" -ov -format UDZO -quiet dist/Drop-mac-arm64.dmg; then ok=1; break; fi
+            echo "::warning::hdiutil attempt $attempt failed"
+            for v in "/Volumes/Drop" "/Volumes/Drop "[0-9]*; do if [ -d "$v" ]; then hdiutil detach -force "$v" || true; fi; done
+            sleep 5
+          done
+          [ "$ok" = 1 ] || { echo "✗ could not create the DMG"; exit 1; }
+          MNT=$(mktemp -d); hdiutil attach -nobrowse -quiet -mountpoint "$MNT" dist/Drop-mac-arm64.dmg
+          test -d "$MNT/Drop.app" && test -L "$MNT/Applications" && echo "✓ dmg has the app + Applications shortcut" || { echo "✗ dmg is missing the app or the Applications shortcut"; hdiutil detach -quiet "$MNT"; exit 1; }
+          codesign --verify --deep --strict "$MNT/Drop.app" && echo "✓ dmg app signature valid" || { hdiutil detach -quiet "$MNT"; exit 1; }
+          hdiutil detach -quiet "$MNT"
+          s=$(stat -f%z dist/Drop-mac-arm64.dmg); [ "$s" -gt 50000000 ] && echo "✓ dmg $s bytes" || { echo "✗ dmg too small ($s)"; exit 1; }
+      - name: Add the DMG to the release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.v.outputs.version }}
+          name: Drop ${{ steps.v.outputs.version }}
+          files: dist/Drop-mac-arm64.dmg
+          body_path: release-notes.md
 
   win:
     runs-on: windows-latest
@@ -109,7 +150,7 @@ jobs:
             ~/AppData/Local/electron/Cache
             ~/AppData/Local/electron-builder/Cache
           key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
-      - run: npm ci --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund --prefer-offline
       - name: Unit tests
         run: node scripts/unit-test.js
       - name: Sign in with Google (the OAuth client from the repo's secrets; sign-in stays hidden without them)
@@ -153,42 +194,21 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  release:
-    # publishes only after the mac release gate passed; the .exe goes in when the win gate passed too
+  win-release:
+    # adds the .exe once the mac job has published the release (the mac release never waits for Windows)
     needs: [mac, win]
-    if: always() && needs.mac.result == 'success' && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - id: v
-        run: echo "version=$(node -p "require('./package.json').version")" >> $GITHUB_OUTPUT
       - uses: actions/download-artifact@v4
         with:
+          name: win
           path: dist
-          merge-multiple: true
-      - name: Release notes (the bullet list in the release commit's message)
+      - name: Add the .exe to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          T="v$(node -p "require('./package.json').version")"
           ls -la dist
-          {
-            echo "Drop ${{ steps.v.outputs.version }}: every store, every parcel."
-            echo
-            git log -1 --format=%B | grep -E '^[[:space:]]*[-*] ' || true
-            echo
-            echo "Mac: download **Drop-mac-arm64.dmg**, drag Drop to Applications, then right-click it → Open the first time."
-            echo "Windows: run **Drop-win-x64.exe** (if SmartScreen shows up: More info → Run anyway)."
-          } > release-notes.md
-          cat release-notes.md
-      - uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ steps.v.outputs.version }}
-          name: Drop ${{ steps.v.outputs.version }}
-          files: |
-            dist/*.dmg
-            dist/*.zip
-            dist/*.exe
-          body_path: release-notes.md
-      - name: The Windows build must have passed too
-        if: needs.win.result != 'success'
-        run: |
-          echo "::error::the win job did not pass (${{ needs.win.result }}): this release has no .exe"
-          exit 1
+          gh release upload "$T" dist/*.exe --clobber
