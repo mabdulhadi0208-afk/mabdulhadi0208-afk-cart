@@ -20,6 +20,9 @@ const TA = require('./taste');
 const SR = require('./search');
 const SI = require('./shopimport');
 const DATA = require('./data');
+const LiveUI = require('./liveui');
+const UIAPI = require('./uiapi');
+const { pathToFileURL } = require('url');
 
 const IS_MAC = process.platform === 'darwin';
 const IS_WIN = process.platform === 'win32';
@@ -54,6 +57,50 @@ const winDoc = DB.doc('window', null);
 const S = () => settings.get();
 
 let win = null, rendererReady = false, quitting = false;
+
+// ---------------------------------------------------------------- 1.11: live interface updates (src/liveui.js, src/uiapi.js)
+// The window's screens (src/ui plus the pure modules it loads) can arrive between releases as a verified bundle from the
+// rolling `ui-live` prerelease; the main process, the preload and everything else only change with a signed release.
+// Asked 5 s after the window first loads, every 10 minutes, and when Drop is focused (at most once per 2 minutes).
+// Apply rule: a closed window opens on the new interface; a hidden or minimised one reloads on it once nothing is in
+// progress; a visible one reloads quietly only after 60 s without input and with nothing in progress (no checkout or
+// store tab on screen, no search running, no sheet, dialog, panel or intro open, no update downloading, nothing typed),
+// and it comes back on the same screen (`route`). Never in the self test, screenshots or offline runs; tests and dev
+// runs only ask a fake server given in DROP_LIVEUI_BASE.
+const ROOT = path.join(__dirname, '..');
+const LIVE_TESTABLE = !app.isPackaged || !!SELFTEST;
+const LIVE_BASE = LIVE_TESTABLE ? (process.env.DROP_LIVEUI_BASE || '') : '';
+const LIVE_IDLE = (LIVE_TESTABLE && +process.env.DROP_LIVEUI_IDLE_MS) || 60000;
+const LIVE_POLL = (LIVE_TESTABLE && +process.env.DROP_LIVEUI_POLL_MS) || 15000;
+const Live = LiveUI.create({
+  app, appVersion: require('../package.json').version, repo: UIAPI.REPO, bundled: ROOT, uiDir: 'src/ui', uiApi: UIAPI.UI_API, livePaths: UIAPI.LIVE_PATHS, exclude: UIAPI.EXCLUDE, required: UIAPI.REQUIRED,
+  log: (...a) => U.log(...a), network: LIVE_BASE ? true : (app.isPackaged && !SELFTEST && !HOOKED && !OFFLINE), base: LIVE_BASE || undefined,
+  onReady: () => liveApply('a new interface arrived'), onBad: () => liveReload('the live interface misbehaved', true),
+  // one strike: load it once more at once (a one-off passes; a broken bundle earns its second strike and is dropped)
+  onStrike: () => setTimeout(() => { if (win && !win.isDestroyed() && Live.isLive()) { U.log('live ui: loading the window again after a strike'); loadMain(win, { live: '1' }); } }, 300),
+}).init();
+let liveStarted = false, liveT = null;
+// the window's query: a live page reads the store logos from the app, which keeps them (they never travel in a bundle)
+const liveQuery = (w, extra = {}) => ({ ...(w.__baseQuery || {}), ...(Live.isLive() ? { logos: pathToFileURL(path.join(__dirname, 'ui', 'logos')).href + '/' } : {}), ...extra });
+function loadMain(w, extra) { return Live.load(w, 'index.html', { query: liveQuery(w, extra) }); }
+// reload the window onto the current interface if the apply rule allows it now (force: the launch guard, Settings)
+async function liveReload(why, force = false) {
+  if (!win || win.isDestroyed() || !Live.isStale(win)) return true;
+  let s = null;
+  try { s = await win.webContents.executeJavaScript('window.__liveState ? window.__liveState() : null', true); } catch {}
+  if (!win || win.isDestroyed() || !Live.isStale(win)) return true;
+  const hidden = !win.isVisible() || win.isMinimized();
+  if (!force) { if (!s || s.busy) return false; if (!hidden && !(s.idle >= LIVE_IDLE)) return false; }
+  U.log('live ui: reloading the window,', why, force ? '(now)' : hidden ? '(hidden)' : '(idle)');
+  loadMain(win, { live: '1', ...(s && s.route ? { route: JSON.stringify(s.route) } : {}) });
+  return true;
+}
+// keep trying (every 15 s, unref'd) until the window is on the new interface or gone
+function liveApply(why) {
+  if (liveT) return;
+  const tick = async () => { liveT = null; const done = await liveReload(why).catch(() => true); if (!done) { liveT = setTimeout(tick, LIVE_POLL); liveT.unref?.(); } };
+  liveT = setTimeout(tick, 50); liveT.unref?.();
+}
 const send = (ch, data) => { try { if (win && !win.isDestroyed()) win.webContents.send(ch, data); } catch {} };
 
 // ---------------------------------------------------------------- window
@@ -89,7 +136,9 @@ function createWindow(opts = {}) {
   win = new BrowserWindow({ ...common, ...plat });
   if (keep && keep.maximized) win.maximize();
   if (!opts.width && !SELFTEST) { const saveB = () => { if (!win || win.isDestroyed() || win.isMinimized() || win.isFullScreen()) return; const b = win.isMaximized() ? (winDoc.get() || {}) : win.getNormalBounds(); winDoc.set({ x: b.x, y: b.y, width: b.width, height: b.height, maximized: win.isMaximized() }); }; let bt = null; const later = () => { clearTimeout(bt); bt = setTimeout(saveB, 400); }; win.on('resize', later); win.on('move', later); win.on('close', saveB); }
-  win.loadFile(path.join(__dirname, 'ui', 'index.html'), { query: opts.query || {} });
+  win.__baseQuery = opts.query || {};
+  loadMain(win);
+  win.webContents.on('did-finish-load', () => { if (!liveStarted) { liveStarted = true; Live.start(); } if (Live.isStale(win)) liveApply('a newer interface is waiting'); });
   win.once('ready-to-show', () => { if (!SELFTEST || opts.show) win.show(); });
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/i.test(url)) openTab(url, { active: true }); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e) => e.preventDefault());
@@ -654,7 +703,8 @@ h('shop:because', async () => {
   if (!S().personalise) return null;
   const P = taste.profile(), kind = TA.topKind(P);
   if (!kind) return null;
-  const domains = TA.shelfStores(ST.STORES, P, kind, { n: 10, seed: today() });
+  // the self test uses a fixed seed: with the day's seed, some days picked too few of its fake lamp stores (1.11.0)
+  const domains = TA.shelfStores(ST.STORES, P, kind, { n: 10, seed: SELFTEST ? 'selftest' : today() });
   const got = await Promise.all(domains.map(d => shop.products(d, 1, 30).catch(() => null)));
   const items = TA.shelf(got.flat().filter(Boolean), P, kind, { n: 12, catOf: catOfItem });
   return items.length >= 3 ? { kind, label: TA.label(kind), items } : null;
@@ -819,6 +869,8 @@ h('clear', async (what) => {
   pushSaved(); pushOrders(); send('recent', recentDoc.get()); pushTabs();
   return true;
 });
+h('liveui:state', () => Live.info());
+h('liveui:builtin', (on) => { const r = Live.useBuiltIn(!!on); if (r.changed) setTimeout(() => liveReload('chosen in Settings', true), 30); return r; });
 h('upd:state', () => updater.state());
 h('upd:check', () => updater.check(true));
 h('upd:install', () => updater.install());
@@ -834,7 +886,8 @@ h('appearance', (mode) => {
 let timer = null;
 app.on('second-instance', () => { if (!win) { if (app.isReady()) createWindow(); return; } if (win.isMinimized()) win.restore(); win.show(); win.focus(); });
 app.on('window-all-closed', () => { if (!IS_MAC || SELFTEST) app.quit(); });
-app.on('activate', () => { if (!win && app.isReady() && !HOOKED) createWindow(); else if (win) win.show(); });
+app.on('activate', () => { if (!win && app.isReady() && !HOOKED) createWindow(); else if (win) win.show(); Live.poke('activated'); });
+app.on('browser-window-focus', () => Live.poke('focused'));
 app.on('before-quit', () => { quitting = true; DB.flushAll(); try { if (hiddenWin && !hiddenWin.isDestroyed()) hiddenWin.destroy(); } catch {} });
 
 function start() {
@@ -856,4 +909,4 @@ function start() {
 }
 app.whenReady().then(start);
 
-module.exports = { createWindow, get win() { return win; }, tabs, openTab, closeTab, activate, savedDoc, ordersDoc, recentDoc, favDoc, settings, send, pushTabs, layout, readTab, checkPrices, checkOrders, updater };
+module.exports = { Live, liveReload, createWindow, get win() { return win; }, tabs, openTab, closeTab, activate, savedDoc, ordersDoc, recentDoc, favDoc, settings, send, pushTabs, layout, readTab, checkPrices, checkOrders, updater };

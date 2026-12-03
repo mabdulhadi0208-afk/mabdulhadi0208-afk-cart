@@ -25,6 +25,48 @@ shares their look (Lumen's Nova design language) and their motion (Lumen's jelly
     - Refresh the Drop screenshots (`shots/drop-*.webp`) and the Drop notes on getlumen.info (the `gh-pages` branch of `mabdulhadi0208-afk/lumen`).
     - Update the claude.ai copy of that site (see Lumen's CLAUDE.md for its artifact).
 
+## Live UI updates (1.11)
+
+Screens ship like a website deploy: the moment they are pushed, with no build, no Apple notarization and no restart.
+
+- **How a UI-only change ships:** change files under `src/ui/` (not the logos) and push to `main`. No version bump, and
+  no `WHATS_NEW` rewrite: rule 4 (What's new), the intro and the update ribbon rules apply to full releases only.
+  `.github/workflows/live-ui.yml` runs `scripts/liveui-test.js`, packs the interface with `scripts/liveui-pack.js`
+  (`ui-<n>.zip` plus `manifest.json`: `n` = the workflow run number, `sha256`, `size`, `minShell`, `appVersion`, `files`)
+  and uploads the zip, then the manifest, to the rolling prerelease `ui-live` (never Latest: the updater reads
+  releases/latest). Note: build.yml still runs on every push to `main` (its paths-ignore only skips docs), so a UI push
+  also rebuilds and republishes the current version's release; users see no update prompt from that (same version).
+- It only publishes when everything changed since the tag of the current `package.json` version (`v<version>`) is live
+  interface, docs, scripts, workflows or the self test (`--base-check`, `HARMLESS` in `src/uiapi.js`). If `src/main.js`,
+  the preload, any other `src/*.js`, the logos or `package.json` changed too, or the version is not released yet, it
+  skips and the change ships with the next full release.
+- **Never live:** `src/main.js`, `src/preload.js`, every other main-process module, `src/selftest*`, `build/`, the store
+  logos (`src/ui/logos`, 75 MB: a live page reads them from the app through the `logos` query) and anything that is not
+  an interface file type. The pure modules the page loads as `../shopify.js`, `../currency.js`, `../taste.js`,
+  `../search.js`, `../data.js` travel in the bundle but are `FROZEN`: main runs its own copy, so a change to one waits
+  for a full release.
+- **The interface API:** `UI_API` in `src/uiapi.js` (the manifest's `minShell`). Bump it whenever the preload's calls or
+  events change, or what main answers on them changes in a way the screens rely on, and update `PRELOAD_SHA256`
+  (`sha256sum src/preload.js`); `scripts/liveui-test.js` fails until you do. A bundle with a higher `minShell` only goes
+  to apps that have the new preload; a bundle built for an older version than the app is ignored.
+- **App side:** `src/liveui.js` (the client: manifest with If-None-Match, size + sha256 + exact file list + CRC, atomic
+  unpack to `userData/ui/<n>`, the last 2 kept) and the "live interface updates" block in `src/main.js`. It asks 5 s after
+  the window first loads, every 10 minutes (unref'd), and when Drop is activated or focused (at most once per 2 minutes).
+- **Apply rule:** a closed window opens on the new interface. Otherwise main polls `window.__liveState()` (app.js) every
+  15 s and reloads the window onto it only when nothing is in progress (no Browser or checkout tab on screen, no search
+  running, no search panel, sheet, dialog, intro, gallery or restart open, no update downloading, nothing typed) and,
+  if the window is visible, after 60 s without input; it comes back on the same screen (`route` query: view, store,
+  product, search and scroll) with no second "Updated to" toast (`live=1`).
+- **Safety:** a load of a live bundle that fails, crashes, or throws an uncaught error in its first 10 s is a strike;
+  after one strike the window loads once more, two strikes mark the bundle bad (`userData/ui/live.json`) and the window
+  reloads on the built-in interface. Settings, About shows "Interface n (live)", Use the built-in interface (and back),
+  and the privacy line (Drop asks GitHub every few minutes for new screens and sends nothing about you).
+- **Tests:** no network in tests, the self test, screenshots or dev runs; only an unpackaged or self-test build reads
+  `DROP_LIVEUI_BASE` (a fake server), `DROP_LIVEUI_IDLE_MS` and `DROP_LIVEUI_POLL_MS`. `scripts/liveui-test.js` (unit,
+  with a fake ui-live server and a throwaway git repo for the base check) and `scripts/liveui-e2e-run.js` (the real
+  window: waits while busy or in use, reloads once idle on the same screen, Settings row, built-in switch, a broken
+  bundle) are part of `npm test` (`npm run liveui` for just these).
+
 ## Code map
 
 - `src/main.js`: the main process: the window, the shopping browser (one `WebContentsView` per tab in the persistent session `persist:drop-shop`), page reading, saved items and price checks, orders and parcel checks, favicons, IPC.
@@ -53,6 +95,7 @@ shares their look (Lumen's Nova design language) and their motion (Lumen's jelly
   - Tests: `scripts/sync-test.js` (unit), `scripts/sync-e2e-run.js` (two devices against `scripts/fake-google.js` via `DROP_GOOGLE_BASE`), `scripts/sync-shots.js` (the card, signed out and in, `DROP_THEME=light|dark`).
   - Sign in with Apple is not built: it needs a paid Apple Developer account and has no per-user storage, so it would need a server.
 - `src/shopimport.js` (1.7.3, the owner: a "Switch from Shop" button): orders, followed stores and saved items from Shop (shop.app) and orders from any Shopify store's customer account. Pure (UMD). `COLLECT` runs in the isolated world (embedded JSON scripts, text, links, table rows); `extract` reads `__NEXT_DATA__`, Apollo/Relay state and other JSON first (orders by `__typename`/order numbers with line items and totals, tracking from fulfillments; followed stores and saved items by the page or the key path), then the page itself (a store account's order table, tracking numbers on order pages through carriers.js, product links). Main: `switch:open`, `switch:read` (visits `SHOP_PAGES`, or each `/account/orders/<id>` of a store), `switch:apply` (orders through `O.add`, which dedupes by order number and store or tracking number; stores through the directory; saved through `saveProduct`; never removes). UI: Settings, Your data; the Orders empty state; the welcome; the bar over the browser (`switchBar`). Brand marks: `src/ui/brand/` (official vectors, see SOURCES.md). Fixtures: `src/selftest/shop-*.html`, `store-*.html`; `DROP_SHOPAPP_BASE` points it at the self test's fake shop.app. Not on the web (a browser cannot read other sites).
+- `src/liveui.js`, `src/uiapi.js` (1.11): live interface updates (see Live UI updates above).
 - `src/updater.js`: the auto-updater (from Grab). `src/selftest.js`: the release gate and smoke test (`DROP_SELFTEST=1`).
 - `src/ui/`: the UI (`index.html`, `app.css`, `app.js`, `jelly.js`). Views: Discover (feed), Stores, store page, product page, Saved, Orders, Browser (built-in, for stores without a product feed and checkout), Settings.
 - `main.js` Shopify IPC: `shop:feed`, `shop:store`, `shop:product`, `shop:search`, `shop:save`, `shop:buy`; JSON fetched through the shop session, cached in `userData/shopify`. `DROP_SHOPIFY_BASE` points every store at a local fake (tests, shots, perf).
