@@ -1,5 +1,5 @@
 'use strict';
-// Drop 1.10.7: src/carriers.js, src/stores.js, src/prices.js, src/orders.js for the browser (built by scripts/web/build.js)
+// Drop 1.11.0: src/carriers.js, src/stores.js, src/prices.js, src/orders.js for the browser (built by scripts/web/build.js)
 (function () {
   const M = {};
   const req = (n) => M[n.replace(/^\.\//, '').replace(/\.js$/, '')];
@@ -17024,7 +17024,7 @@ module.exports = { add, setStatus, sorted, active, autoArchive, due, view, openU
   window.DROP_SKIP = ["brita.net","innisfree.com","kikki-k.com","ollies.us","ring.com","ruggable.com","sandeman.com","showpo.com","steffl-vienna.at","strauss.com","suitsupply.com","thehalara.com","vive.com"];
   window.DROP_REDIRECT = { "armedangels.co.uk": "https://www.armedangels.com", "balmain.com": "https://balmain.com/fr-fr", "benetton.com": "https://it.benetton.com", "burton.com": "https://www.burton.com/en-us", "chaumet.com": "https://www.chaumet.com/fr-fr", "dickies.com": "https://www.dickies.com/en-us", "diptyqueparis.com": "https://diptyqueparis.com/fr-fr", "evisu.com": "https://us.evisu.com", "headandshoulders.com": "https://headandshoulders.com/en-us", "jack-wolfskin.com": "https://www.jack-wolfskin.com/en-gb", "jansport.com": "https://www.jansport.com/en-us", "moonboot.com": "https://www.moonboot.com/en-eu", "napapijri.com": "https://www.napapijri.com/en-gb", "revox.com": "https://revox.com/de-de", "wob.com": "https://www.worldofbooks.com" }; // 1.7.1: where those stores redirect to, asked directly (their JSON there allows other sites)
   window.DropLib = M;
-  window.DROP_VERSION = "1.10.7";
+  window.DROP_VERSION = "1.11.0";
   window.DROP_GOOGLE_WEB_CLIENT_ID = "";
   window.DROP_LOGOS = {"extra":[],"missing":[]};
 })();

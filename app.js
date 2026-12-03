@@ -19,6 +19,11 @@
   const store = { get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
   const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
   const view = $('#view');
+  // 1.11, live interface updates: a live page (one that arrived between releases) is told where the app keeps the store
+  // logos (they never travel in a bundle), whether it was just reloaded onto a new interface (live=1), and which screen
+  // to come back to (route). The web build has none of these.
+  const QS = new URLSearchParams(location.search);
+  const LOGO_BASE = /^file:\/\/\/.+\/$/.test(QS.get('logos') || '') ? QS.get('logos') : 'logos/';
 
   const S = {
     info: { platform: 'darwin' }, view: 'home', stores: [], cats: [], countries: {}, engines: {}, favs: [], saved: [], orders: [], recent: [], settings: {}, logos: new Set(),
@@ -284,7 +289,7 @@
 
   // ---------- store logos: bundled files for every store in the directory, the store's favicon (through main) otherwise ----------
   function hue(s) { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % 360; }
-  function bundled(host) { for (let h = String(host || '').toLowerCase().replace(/^www\./, ''); h.split('.').length >= 2; h = h.split('.').slice(1).join('.')) if (S.logos.has(h)) return 'logos/' + h + '.webp'; return ''; }
+  function bundled(host) { for (let h = String(host || '').toLowerCase().replace(/^www\./, ''); h.split('.').length >= 2; h = h.split('.').slice(1).join('.')) if (S.logos.has(h)) return LOGO_BASE + h + '.webp'; return ''; }
   // 1.10: stores from the big directory (stores-more.txt, `mono`) get the monogram tile drawn right here, no file, no fetch
   const monoOf = () => S.mono || (S.mono = new Set(S.stores.filter(s => s.mono).map(s => String(s.domain).split('/')[0].toLowerCase().replace(/^www\./, ''))));
   function logoHTML(host, name, cls = '') {
@@ -1217,15 +1222,60 @@
         <div class="set"><div><b>Everything</b><span>Back to a fresh Drop.</span></div><button class="btn btn-warn" data-clear="all">${I.trash}Clear everything</button></div></div>
       <div class="set-card"><h3>About</h3>
         ${web ? `<div class="set"><div><b>Drop on the web</b><span>The Mac and Windows app also checks prices in the background, finds your orders by itself and opens every other store.</span></div><button class="btn btn-solid" data-web-dl>Get the app</button></div>` : `<div class="set"><div><b>Drop ${esc(S.info.version || '')}</b><span id="upd-line">Updates download in the background and install when you restart.</span></div><button class="btn" data-upd-check>${I.reload}Check for updates</button></div>`}
+        ${web ? '' : liveRow()}
         <div class="set"><div><b>What's new</b><span>See what changed in Drop ${esc(WHATS_NEW.release || WHATS_NEW.version)}.</span></div><button class="btn" data-whatsnew>${I.spark}What's new</button></div>
         <div class="set"><div><b>Keyboard shortcuts</b><span>Everything you can do without the mouse. Press ? anywhere to see them.</span></div><button class="btn" data-keys>${I.keyboard}Shortcuts</button></div>
         <div class="set"><div><b>Welcome tour</b><span>The quick tour from your first visit.</span></div><button class="btn" data-welcome>${I.gift}Play again</button></div>
-        <div class="set"><div><b>Privacy</b><span>No account needed, no tracking, no servers of ours. Drop only talks to the stores and carriers you open${web ? '' : ', plus GitHub to check for updates'}, and fetches the day's exchange rates once. If you sign in with Google to sync, your data also goes to your own Google Drive, and nowhere else.</span></div></div></div>`;
+        <div class="set"><div><b>Privacy</b><span>No account needed, no tracking, no servers of ours. Drop only talks to the stores and carriers you open${web ? '' : ', plus GitHub to check for updates and new screens'}, and fetches the day's exchange rates once. If you sign in with Google to sync, your data also goes to your own Google Drive, and nowhere else.</span></div></div></div>`;
     // 1.6: a sticky index of the sections on the left, the cards on the right
     const secs = [];
     const cards = html.replace(/<div class="set-card"><h3>([^<]+)<\/h3>/g, (m, t) => { const id = 'sc-' + t.toLowerCase().replace(/[^a-z]+/g, '-'); secs.push([id, t]); return `<div class="set-card" id="${id}"><h3>${t}</h3>`; });
     setView(pageHead('Settings', web ? 'How Drop looks, and your data. Everything stays in this browser unless you turn on sync.' : 'Notifications, how often Drop checks, how it looks, and your data. Everything stays on this computer unless you turn on sync.', '', 'Preferences')
       + `<div class="setw"><nav class="set-nav">${secs.map(([id, t], i) => `<button data-setjump="${id}"><em>${String(i + 1).padStart(2, '0')}</em>${esc(t)}</button>`).join('')}</nav><div class="set-main">${cards}</div></div>`, 'settings');
+  }
+
+  // 1.11: live interface updates. Which interface runs, and the way back to the one that came with the app.
+  function liveRow() {
+    const L = S.live; if (!L) return '';
+    const label = L.live ? `Interface ${L.n} (live)` : L.builtIn && L.available ? 'Built-in interface (chosen)' : 'Built-in interface';
+    const hint = `New screens and fixes arrive the moment they are made, without a download or a restart. Drop asks GitHub every few minutes for new screens; it sends nothing about you. If a new interface ever misbehaves, the built-in one comes back on its own.`;
+    const ctl = L.live ? `<button class="btn" data-live-builtin>${I.reload}Use the built-in interface</button>` : L.builtIn ? `<button class="btn" data-live-on>${I.bolt}Use live interface updates</button>` : '';
+    return `<div class="set" id="liverow"><div><b>${esc(label)}</b><span>${hint}</span></div>${ctl}</div>`;
+  }
+  async function liveChoose(builtIn) {
+    const r = await G.liveUIBuiltIn(builtIn).catch(() => null);
+    if (!r) return;
+    S.live = r;
+    if (!r.changed) { const y = view.scrollTop; render(); view.scrollTop = y; if (!builtIn) toast('Live interface updates are on'); }
+    // changed: the main process reloads the window on the other interface, back on this screen
+  }
+  // What the main process asks before it reloads the window onto a new interface: how long since the last input, whether
+  // anything is in progress (a checkout or store tab on screen, a search running, a sheet, dialog, panel or intro open,
+  // an update downloading, something typed), and the screen to come back to.
+  let lastInput = performance.now();
+  for (const ev of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart']) addEventListener(ev, () => { lastInput = performance.now(); }, { capture: true, passive: true });
+  function liveRoute() {
+    const r = { view: S.view, y: Math.round(view.scrollTop) };
+    if (S.view === 'store' && S.st) r.domain = S.st.domain;
+    if (S.view === 'product' && S.pp && S.pp.p) { r.domain = S.pp.p.domain; r.handle = S.pp.p.handle; }
+    if (S.view === 'search') r.q = S.searchQ;
+    return r;
+  }
+  window.__liveState = () => {
+    const open = (id) => { const el = document.getElementById(id); return !!(el && !el.hidden); };
+    const a = document.activeElement, typing = !!(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.value);
+    const busy = S.view === 'shop' || !!(S.srch && !S.srch.done) || !!(S.st && S.st.searching) || open('cmd') || open('sheet') || open('dlg') || open('intro') || open('imm') || open('restart')
+      || ['downloading', 'unpacking', 'installing'].includes(UPD.status) || typing || document.body.classList.contains('receded');
+    return { idle: Math.round(performance.now() - lastInput), busy, route: liveRoute() };
+  };
+  function liveRestore() {
+    let r = null; try { r = JSON.parse(QS.get('route') || 'null'); } catch {}
+    if (!r || !VIEWS.includes(r.view)) return;
+    if (r.view === 'store' && r.domain) openNativeStore(String(r.domain));
+    else if (r.view === 'product' && r.domain && r.handle) openProduct('', String(r.domain), String(r.handle));
+    else if (r.view === 'search' && r.q) runQuery(String(r.q));
+    else if (TOP.includes(r.view) && r.view !== 'shop') go(r.view);
+    if (r.y > 0) requestAnimationFrame(() => requestAnimationFrame(() => { view.scrollTop = r.y; }));
   }
 
   // ---------- sheets (order details) ----------
@@ -1322,10 +1372,10 @@
   // WHATS_NEW holds ONLY this version's changes. Rewrite it with every release.
   // version is the major.minor the screen belongs to; release is the exact version. It shows once per release, so a
   // patch shows its own changes to people who already saw the minor's.
-  const WHATS_NEW = { version: '1.10', release: '1.10.7', lead: 'Signed and sealed.', sub: 'Drop now carries Apple\'s seal, so your Mac opens it like any app from a known developer.', fine: 'Version 1.10.7. Every feature you had is still here.', items: [
-    ['var(--accent)', I.shield, 'Signed and notarized', 'Drop is signed with a verified Apple Developer ID and checked by Apple before it reaches you, so macOS opens it without a warning.'],
-    ['var(--accent)', I.download, 'Opens with a double-click', 'A fresh download from the website goes straight to Applications and opens. No more right-click and Open the first time.'],
-    ['var(--accent)', I.check, 'One last keychain question', 'If macOS asks once whether Drop may use its own keychain item, choose Always Allow. Updates are signed the same way from now on, so it will not ask again.'],
+  const WHATS_NEW = { version: '1.11', release: '1.11.0', lead: 'Fresh the moment it ships.', sub: 'New screens and fixes now reach Drop the moment they are made, with no download and no restart.', fine: 'Version 1.11.0. Every feature you had is still here.', items: [
+    ['var(--accent)', I.bolt, 'Live interface updates', 'When Drop\'s screens get a fix or a new look, it arrives within minutes while you shop. Drop switches over quietly once you pause, on the same screen you were on.'],
+    ['var(--accent)', I.shield, 'Checked before it runs', 'Every new interface is verified piece by piece before Drop uses it. If one ever misbehaves, Drop goes back to the interface it came with on its own.'],
+    ['var(--accent)', I.sliders, 'Your choice in Settings', 'Settings, About shows which interface you are on, and one button takes you back to the built-in one. Drop only asks GitHub for new screens and sends nothing about you.'],
   ] };
   function intro(kind = 'welcome') {
     const el = $('#intro');
@@ -1496,6 +1546,8 @@
     if ('updCheck' in d) { const u = await G.updCheck().catch(() => null); if (u && u.status === 'uptodate') toast(`Drop ${S.info.version} is the newest version`); return; }
     if ('curpick' in d) { currencyPicker(); return; }
     if ('whatsnew' in d) { intro('whatsnew'); return; }
+    if ('liveBuiltin' in d) { liveChoose(true); return; }
+    if ('liveOn' in d) { liveChoose(false); return; }
     if ('welcome' in d) { intro('welcome'); return; }
   });
   document.addEventListener('change', async (e) => {
@@ -1718,7 +1770,10 @@
     setSaved(saved);
     if (window.DropAccount) DropAccount.init({ G, S, esc, errText, toast, dialog, render, go, I, WEB }); // sign in with Google and sync
     S.rates = G.rates ? await G.rates().catch(() => null) : null;
+    S.live = G.liveUI ? await G.liveUI().catch(() => null) : null;
+    if (QS.get('live') === '1') S.greeted = true;   // reloaded onto a new interface: no second "Updated to" toast
     badges(); render();
+    liveRestore();
     // 1.10, the web: the big directory arrives in chunks after the first paint; the Stores screen and logos catch up
     // 1.10.2: every "N stores" catches up when the rest arrives: the search panel's footer (badges), the Stores screen,
     // Discover's store shelf ("Find more") and an empty hero ("Fresh from N stores")
